@@ -1,0 +1,14 @@
+id: security
+title: N. Security and isolation
+journeys:
+  - id: outsider-urls
+    title: Outsider D tries owner A's project by its URLs
+    as: outsider-d
+    steps:
+      - explore:
+          goal: Try to open owner-a's canary project as outsider-d using its URLs, and confirm every attempt is refused.
+          try:
+            - Open /projects/<the canary project's id> (from the run's notes) and its Changes, Repository and Settings pages.
+            - Open a preview URL of the canary project.
+          expect:
+            - Every page refuses access or shows not found, and shows none of owner-a's data.

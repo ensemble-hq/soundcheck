@@ -1,0 +1,15 @@
+id: cloud
+title: P. Ensemble Cloud
+description: Only after the soak test ends (wave 4).
+journeys:
+  - id: deploy-to-cloud
+    as: owner-a
+    steps:
+      - explore:
+          goal: Deploy the canary project to Ensemble Cloud and open it.
+          try:
+            - From the project, deploy to Cloud with the defaults.
+            - Open the deployed URL.
+          expect:
+            - The deploy finishes and the app answers at its URL.
+            - The project shows the deploy and its machine.

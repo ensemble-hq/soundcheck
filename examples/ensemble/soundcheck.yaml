@@ -1,0 +1,91 @@
+# yaml-language-server: $schema=../../schema/soundcheck.schema.json
+#
+# Ensemble's contract: the production test campaign (ensemble-hq/monorepo
+# plans/production/TEST-CAMPAIGN.md) written for Soundcheck. It lives in the monorepo
+# as e2e/soundcheck/; here it is the worked example.
+version: 1
+name: Ensemble
+
+targets:
+  production:
+    url: https://app.shipensemble.com
+    hosts: ["*.ensemble.show"]          # previews
+defaultTarget: production
+
+vault:
+  kind: 1password
+  vault: Ensemble E2E
+  token: keychain:ensemble-e2e-op       # the read-only service account's token
+
+inbox:
+  kind: cloudflare-worker
+  domain: e2e.ensmbl.dev
+  url: vault:inbox/url
+  token: vault:inbox/token
+
+app:
+  signIn:
+    kind: password-form
+    url: /login
+    fields: { email: "#email", password: "#password", code: "#code", submit: 'form button[type="submit"]' }
+    emailCode: { subject: "code|verify" }
+  surfaces:
+    api: https://app.shipensemble.com/api
+    mcp: https://app.shipensemble.com/mcp
+    cli: ensemble
+  notes: >
+    Ensemble is where teams build software with AI agents. A workspace holds projects (each a
+    Git repository, on Ensemble and optionally mirrored to GitHub). Work happens in Changes: a
+    planning chat, a plan, a build by an agent, review, then Accept, which lands it through the
+    merge queue. Previews run on *.ensemble.show. Billing is in credits (Free, Starter, Team).
+    Agents also reach Ensemble through its MCP server and the `ensemble` CLI.
+
+accounts:
+  owner-a:
+    role: Owns the first workspace and its billing; signs up by each method
+    credentials: ensemble-owner-a
+    integrations: [github, linear, slack, stripe]
+  teammate-b:
+    role: An editor in owner A's workspace; invites, roles, two people in one Change
+    credentials: ensemble-teammate-b
+    integrations: [github]
+  viewer-c:
+    role: A viewer (read-only) in owner A's workspace
+    credentials: ensemble-viewer-c
+  outsider-d:
+    role: Not a member of owner A's workspace; tries to get in (area N)
+    credentials: ensemble-outsider-d
+    integrations: [github]
+
+integrations:
+  github: { kind: github, account: "github-{account}", org: ensemble-e2e }
+  linear: { kind: linear }
+  slack: { kind: slack, workspace: ensemble-e2e }
+  stripe: { kind: stripe-test }
+
+models:
+  explorer:
+    provider: anthropic
+    model: claude-opus-5-5
+    effort: medium
+    apiKey: vault:anthropic/credential
+  # Any OpenAI-compatible server works the same way:
+  # local:
+  #   provider: openai-compatible
+  #   model: qwen3-coder
+  #   baseUrl: http://localhost:8000/v1
+
+budgets:
+  modelUsd: 150
+  exploreMinutes: 20
+  exploreActions: 150
+
+findings:
+  kind: github-issues
+  repo: ensemble-hq/monorepo
+  label: prod-campaign
+
+waves:
+  - { id: wave-1, areas: [accounts, github, changes, mcp, billing, email, phone] }
+  - { id: wave-4, areas: [cloud], notBefore: "2026-12-10T11:00:00Z" }
+  - { id: wave-5, areas: [security, load] }

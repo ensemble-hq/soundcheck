@@ -1,0 +1,6 @@
+id: two
+title: Two
+journeys:
+  - id: k
+    steps:
+      - manual: { checklist: [] }

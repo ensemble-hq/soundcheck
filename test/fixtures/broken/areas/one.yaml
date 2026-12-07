@@ -1,0 +1,11 @@
+id: one
+title: One
+journeys:
+  - id: j
+    as: b
+    steps:
+      - spec: missing.spec.ts
+      - explore: { goal: look, model: gpt }
+  - id: j
+    steps:
+      - manual: { checklist: [check it] }

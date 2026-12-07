@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../schema/soundcheck.schema.json
+# The smallest useful contract: a public site, no accounts, one agent.
+version: 1
+name: Example shop
+targets:
+  production: { url: https://shop.example.com }
+app:
+  signIn: { kind: none }
+  notes: A small online shop. Visitors browse products and add them to a basket.
+models:
+  explorer: { provider: anthropic, model: claude-opus-5-5, effort: low }
+budgets: { modelUsd: 5, exploreMinutes: 10 }

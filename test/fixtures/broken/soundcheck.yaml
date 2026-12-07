@@ -1,0 +1,13 @@
+version: 1
+name: Broken
+targets:
+  prod: { url: https://example.com }
+defaultTarget: staging
+app:
+  signIn: { kind: email-code }
+accounts:
+  a: { integrations: [gh] }
+integrations:
+  gh: { kind: github }
+waves:
+  - { id: w1, areas: [nope] }

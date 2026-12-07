@@ -1,0 +1,11 @@
+name = "soundcheck-inbox"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Create it once: npx wrangler kv namespace create INBOX, then paste the id here.
+[[kv_namespaces]]
+binding = "INBOX"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# The read token is a secret, never in this file: npx wrangler secret put INBOX_TOKEN

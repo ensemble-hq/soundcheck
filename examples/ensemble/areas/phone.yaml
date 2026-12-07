@@ -1,0 +1,12 @@
+id: phone
+title: J. Phone app
+journeys:
+  - id: phone-basics
+    steps:
+      - manual:
+          who: Scott, on the iPhone
+          checklist:
+            - Sign in as owner-a; the Overview shows the canary project.
+            - Start a New change by text; it appears on the web within a minute.
+            - Start a New change by voice; the transcript is right.
+            - A push notification arrives when the Change needs you.

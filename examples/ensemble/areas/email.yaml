@@ -1,0 +1,14 @@
+id: email
+title: I. Email and notifications
+journeys:
+  - id: every-mail-of-the-run
+    as: owner-a
+    steps:
+      - explore:
+          goal: Read every email owner-a received during this run and check each one.
+          try:
+            - Use read_email to list them, newest first.
+            - Open each link that points at Ensemble.
+          expect:
+            - Each email names what it is about and who sent it.
+            - Every Ensemble link opens a working page, not an error.

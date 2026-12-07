@@ -1,0 +1,126 @@
+/**
+ * Loads a project's contract (soundcheck.yaml and its area files), validates each file against
+ * the schema, then checks what a schema can't: that every name a file uses exists elsewhere.
+ * Problems come back as a list, file by file, so `soundcheck check` can show all of them at once.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { globSync } from "tinyglobby";
+import YAML from "yaml";
+import { Area, Master } from "./contract.js";
+
+export interface Problem {
+  file: string;
+  where: string;
+  message: string;
+}
+
+export interface Project {
+  dir: string;
+  master: Master;
+  areas: Area[];
+  areaFiles: Map<string, string>;
+}
+
+const MASTER_NAMES = ["soundcheck.yaml", "soundcheck.yml"];
+
+export function findMaster(dirOrFile: string): string {
+  const p = path.resolve(dirOrFile);
+  if (fs.existsSync(p) && fs.statSync(p).isFile()) return p;
+  for (const n of MASTER_NAMES) if (fs.existsSync(path.join(p, n))) return path.join(p, n);
+  throw new Error(`no soundcheck.yaml in ${p}`);
+}
+
+function parseFile<T>(file: string, schema: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { issues: Array<{ path: PropertyKey[]; message: string }> } } }, problems: Problem[]): T | null {
+  let raw: unknown;
+  try {
+    raw = YAML.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    problems.push({ file, where: "", message: `not valid YAML: ${(e as Error).message.split("\n")[0]}` });
+    return null;
+  }
+  const r = schema.safeParse(raw);
+  if (!r.success) {
+    for (const i of r.error.issues) problems.push({ file, where: i.path.map(String).join("."), message: i.message });
+    return null;
+  }
+  return r.data;
+}
+
+export function load(dirOrFile: string): { project: Project | null; problems: Problem[] } {
+  const problems: Problem[] = [];
+  const masterFile = findMaster(dirOrFile);
+  const dir = path.dirname(masterFile);
+  const rel = (f: string) => path.relative(process.cwd(), f) || f;
+  const master = parseFile(masterFile, Master, problems);
+  if (!master) return { project: null, problems: problems.map((p) => ({ ...p, file: rel(p.file) })) };
+
+  const patterns = Array.isArray(master.areas) ? master.areas : [master.areas];
+  const files = globSync(patterns, { cwd: dir, absolute: true }).sort();
+  if (!files.length) problems.push({ file: masterFile, where: "areas", message: `no area files match ${patterns.join(", ")}` });
+
+  const areas: Area[] = [];
+  const areaFiles = new Map<string, string>();
+  for (const f of files) {
+    const a = parseFile(f, Area, problems);
+    if (!a) continue;
+    if (areaFiles.has(a.id)) problems.push({ file: f, where: "id", message: `area id "${a.id}" is also used by ${rel(areaFiles.get(a.id)!)}` });
+    areaFiles.set(a.id, f);
+    areas.push(a);
+  }
+
+  // Cross-references.
+  const m = master;
+  const need = (cond: boolean, file: string, where: string, message: string) => cond || problems.push({ file, where, message });
+  if (m.defaultTarget) need(!!m.targets[m.defaultTarget], masterFile, "defaultTarget", `no target "${m.defaultTarget}"`);
+  for (const [aid, acc] of Object.entries(m.accounts)) {
+    for (const i of acc.integrations) need(!!m.integrations[i], masterFile, `accounts.${aid}.integrations`, `no integration "${i}"`);
+    need(!!acc.email || !!m.inbox, masterFile, `accounts.${aid}.email`, "set an email, or an inbox to derive one from");
+  }
+  const signInNeedsInbox = m.app.signIn.kind === "email-code" || (m.app.signIn.kind === "password-form" && !!m.app.signIn.emailCode);
+  need(!signInNeedsInbox || !!m.inbox, masterFile, "app.signIn", "this sign-in reads codes from the inbox: add `inbox`");
+  for (const [iid, integ] of Object.entries(m.integrations)) {
+    if ((integ.kind === "linear" || integ.kind === "slack") && !m.inbox) problems.push({ file: masterFile, where: `integrations.${iid}`, message: `${integ.kind} signs in by emailed code: add \`inbox\`` });
+    if (integ.kind === "github" && !m.vault) problems.push({ file: masterFile, where: `integrations.${iid}`, message: "github signs in with a password and TOTP from the vault: add `vault`" });
+  }
+  for (const w of m.waves) for (const a of w.areas) need(areaFiles.has(a), masterFile, `waves.${w.id}`, `no area "${a}"`);
+
+  for (const a of areas) {
+    const f = areaFiles.get(a.id)!;
+    const seen = new Set<string>();
+    a.journeys.forEach((j, ji) => {
+      const at = `journeys.${ji}(${j.id})`;
+      need(!seen.has(j.id), f, at, `journey id "${j.id}" is used twice`);
+      seen.add(j.id);
+      if (j.target) need(!!m.targets[j.target], f, `${at}.target`, `no target "${j.target}"`);
+      const needsAccount = m.app.signIn.kind !== "none" && j.steps.some((s) => "spec" in s || "explore" in s);
+      if (needsAccount) need(!!j.as, f, `${at}.as`, "spec and explore steps run as an account (the app has a sign-in): set `as`");
+      if (j.as) need(!!m.accounts[j.as], f, `${at}.as`, `no account "${j.as}"`);
+      j.steps.forEach((s, si) => {
+        if ("spec" in s) need(fs.existsSync(path.resolve(dir, s.spec)), f, `${at}.steps.${si}.spec`, `no file ${s.spec}`);
+        if ("explore" in s) need(!!m.models[s.explore.model], f, `${at}.steps.${si}.explore.model`, `no model "${s.explore.model}" in \`models\``);
+      });
+    });
+  }
+
+  const out = problems.map((p) => ({ ...p, file: rel(p.file) }));
+  return { project: { dir, master, areas, areaFiles }, problems: out };
+}
+
+/** The target a journey runs against. */
+export function targetOf(p: Project, name?: string) {
+  const key = name ?? p.master.defaultTarget ?? Object.keys(p.master.targets)[0];
+  const t = p.master.targets[key];
+  if (!t) throw new Error(`no target "${key}"`);
+  return { key, ...t, origin: new URL(t.url).origin };
+}
+
+export function emailOf(p: Project, accountId: string): string {
+  const a = p.master.accounts[accountId];
+  if (!a) throw new Error(`no account "${accountId}"`);
+  if (a.email) return a.email.replace("{inbox}", p.master.inbox?.domain ?? "");
+  if (!p.master.inbox) throw new Error(`account "${accountId}" has no email and there is no inbox`);
+  return `${accountId}@${p.master.inbox.domain}`;
+}
+
+export const credentialsItem = (p: Project, accountId: string) => p.master.accounts[accountId]?.credentials ?? `app-${accountId}`;

@@ -1,0 +1,10 @@
+id: load
+title: Q. Load and speed
+journeys:
+  - id: parallel-changes
+    steps:
+      - script:
+          run: node ../prod/load/parallel-changes.mjs --count 20
+          timeout: 45m
+          env:
+            ENSEMBLE_TOKEN: vault:ensemble-owner-a/api-token

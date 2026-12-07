@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.soundcheck/
+test-results/
+inbox-worker/node_modules/
+examples/*/SETUP.md

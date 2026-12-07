@@ -1,0 +1,14 @@
+{
+  "name": "@ensemble-hq/soundcheck-inbox-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "postal-mime": "4.2.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.1"
+  }
+}

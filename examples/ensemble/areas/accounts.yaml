@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../../../schema/area.schema.json
+id: accounts
+title: A. Accounts and access
+journeys:
+  - id: sign-in-and-reset
+    title: Sign in, sign out, a wrong password, reset by email
+    as: viewer-c
+    steps:
+      - spec: specs/sign-in-and-reset.spec.ts
+
+  - id: invite-and-roles
+    title: Invite a viewer, check what each role can do, remove them
+    as: owner-a
+    steps:
+      - explore:
+          goal: Invite viewer-c@e2e.ensmbl.dev to the workspace as a viewer, then remove them again.
+          startAt: /settings/members
+          try:
+            - Invite with the Viewer role; read the invite email with read_email and note its link.
+            - Change the role to Editor and back before the invite is accepted.
+            - Remove the member and confirm the removal dialog.
+          expect:
+            - The invite email arrives within two minutes and names the workspace.
+            - The member list shows the pending invite with its role.
+            - After removal the member list no longer shows them.
+          budget: 15m

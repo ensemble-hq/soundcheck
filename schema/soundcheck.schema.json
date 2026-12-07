@@ -1,0 +1,782 @@
+{
+  "$id": "https://github.com/ensemble-hq/soundcheck/schema/soundcheck.schema.json",
+  "title": "Soundcheck master file (soundcheck.yaml)",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "targets": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "hosts": {
+            "default": [],
+            "description": "Other hosts the app itself lives on (API, previews), which agents may visit",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    "defaultTarget": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "vault": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "1password"
+            },
+            "vault": {
+              "type": "string"
+            },
+            "token": {
+              "description": "The service-account token. Default: OP_SERVICE_ACCOUNT_TOKEN",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "vault"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "keychain"
+            },
+            "prefix": {
+              "default": "soundcheck",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "env"
+            },
+            "prefix": {
+              "default": "SOUNDCHECK_SECRET",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "inbox": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cloudflare-worker",
+              "description": "inbox-worker/ in this package, behind a catch-all Email Routing rule"
+            },
+            "domain": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "vault:<item>/<field>, env:<NAME>, keychain:<service>, or a plain non-secret value"
+            },
+            "token": {
+              "type": "string",
+              "minLength": 1,
+              "description": "vault:<item>/<field>, env:<NAME>, keychain:<service>, or a plain non-secret value"
+            }
+          },
+          "required": [
+            "kind",
+            "domain",
+            "url",
+            "token"
+          ]
+        }
+      ]
+    },
+    "app": {
+      "type": "object",
+      "properties": {
+        "signIn": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "password-form",
+                  "description": "Email and password on a page; an emailed code when the app asks for one"
+                },
+                "url": {
+                  "default": "/login",
+                  "type": "string"
+                },
+                "fields": {
+                  "default": {},
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "default": "input[type=email]",
+                      "type": "string"
+                    },
+                    "password": {
+                      "default": "input[type=password]",
+                      "type": "string"
+                    },
+                    "code": {
+                      "default": "input[autocomplete=one-time-code]",
+                      "type": "string"
+                    },
+                    "submit": {
+                      "default": "button[type=submit]",
+                      "type": "string"
+                    }
+                  }
+                },
+                "emailCode": {
+                  "description": "Read a code from the inbox when the form asks for one",
+                  "type": "object",
+                  "properties": {
+                    "subject": {
+                      "default": "code|verify|sign",
+                      "type": "string"
+                    }
+                  }
+                },
+                "signedIn": {
+                  "description": "A URL pattern (regex) the browser reaches when signed in. Default: any page that isn't `url`",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "email-code",
+                  "description": "Email, then a code or link sent to the inbox"
+                },
+                "url": {
+                  "default": "/login",
+                  "type": "string"
+                },
+                "fields": {
+                  "default": {},
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "default": "input[type=email]",
+                      "type": "string"
+                    },
+                    "password": {
+                      "default": "input[type=password]",
+                      "type": "string"
+                    },
+                    "code": {
+                      "default": "input[autocomplete=one-time-code]",
+                      "type": "string"
+                    },
+                    "submit": {
+                      "default": "button[type=submit]",
+                      "type": "string"
+                    }
+                  }
+                },
+                "subject": {
+                  "default": "code|verify|sign",
+                  "type": "string"
+                },
+                "signedIn": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "human-once",
+                  "description": "A person signs in once in a kept browser profile (`soundcheck setup --human`)"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "none",
+                  "description": "The app needs no sign-in"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            }
+          ]
+        },
+        "surfaces": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "api": {
+              "type": "string"
+            },
+            "mcp": {
+              "type": "string"
+            },
+            "cli": {
+              "type": "string"
+            }
+          }
+        },
+        "notes": {
+          "description": "What the app is, in a few sentences, for agents",
+          "type": "string"
+        }
+      },
+      "required": [
+        "signIn"
+      ]
+    },
+    "accounts": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "description": "Default: <account id>@<inbox domain>",
+            "type": "string"
+          },
+          "role": {
+            "description": "What this account is for, in words: shown to agents and in SETUP.md",
+            "type": "string"
+          },
+          "credentials": {
+            "description": "The vault item with this account's `password` for the app. Default: app-<account id>",
+            "type": "string"
+          },
+          "integrations": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            }
+          }
+        }
+      }
+    },
+    "integrations": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "github"
+              },
+              "account": {
+                "default": "github-{account}",
+                "description": "Vault item with username, password and the TOTP field",
+                "type": "string"
+              },
+              "org": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "google"
+              },
+              "signIn": {
+                "default": "human-once",
+                "type": "string",
+                "const": "human-once"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "linear"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "slack"
+              },
+              "workspace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "workspace"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "stripe-test",
+                "description": "Stripe's public test cards are given to agents; a live Checkout page stops the step"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "custom"
+              },
+              "hosts": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "signIn": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "password-form",
+                        "description": "Email and password on a page; an emailed code when the app asks for one"
+                      },
+                      "url": {
+                        "default": "/login",
+                        "type": "string"
+                      },
+                      "fields": {
+                        "default": {},
+                        "type": "object",
+                        "properties": {
+                          "email": {
+                            "default": "input[type=email]",
+                            "type": "string"
+                          },
+                          "password": {
+                            "default": "input[type=password]",
+                            "type": "string"
+                          },
+                          "code": {
+                            "default": "input[autocomplete=one-time-code]",
+                            "type": "string"
+                          },
+                          "submit": {
+                            "default": "button[type=submit]",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "emailCode": {
+                        "description": "Read a code from the inbox when the form asks for one",
+                        "type": "object",
+                        "properties": {
+                          "subject": {
+                            "default": "code|verify|sign",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "signedIn": {
+                        "description": "A URL pattern (regex) the browser reaches when signed in. Default: any page that isn't `url`",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "email-code",
+                        "description": "Email, then a code or link sent to the inbox"
+                      },
+                      "url": {
+                        "default": "/login",
+                        "type": "string"
+                      },
+                      "fields": {
+                        "default": {},
+                        "type": "object",
+                        "properties": {
+                          "email": {
+                            "default": "input[type=email]",
+                            "type": "string"
+                          },
+                          "password": {
+                            "default": "input[type=password]",
+                            "type": "string"
+                          },
+                          "code": {
+                            "default": "input[autocomplete=one-time-code]",
+                            "type": "string"
+                          },
+                          "submit": {
+                            "default": "button[type=submit]",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "subject": {
+                        "default": "code|verify|sign",
+                        "type": "string"
+                      },
+                      "signedIn": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "human-once",
+                        "description": "A person signs in once in a kept browser profile (`soundcheck setup --human`)"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "none",
+                        "description": "The app needs no sign-in"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                ]
+              },
+              "account": {
+                "description": "Vault item for this integration's sign-in",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "hosts",
+              "signIn"
+            ]
+          }
+        ]
+      }
+    },
+    "models": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai-compatible"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string",
+            "minLength": 1,
+            "description": "vault:<item>/<field>, env:<NAME>, keychain:<service>, or a plain non-secret value"
+          },
+          "apiKey": {
+            "description": "Default: the provider's own environment variable",
+            "type": "string",
+            "minLength": 1
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          },
+          "maxOutputTokens": {
+            "default": 16000,
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "pricePerMTok": {
+            "description": "For the spend budget",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "number"
+              },
+              "output": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "input",
+              "output"
+            ]
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ]
+      }
+    },
+    "budgets": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "modelUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "modelTokens": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "exploreMinutes": {
+          "default": 15,
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "exploreActions": {
+          "default": 120,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "stopAt": {
+          "default": 0.8,
+          "description": "Pause the run at this share of a budget",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "findings": {
+      "default": {
+        "kind": "jsonl"
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "jsonl"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "github-issues"
+            },
+            "repo": {
+              "type": "string",
+              "pattern": "^[^/]+\\/[^/]+$"
+            },
+            "label": {
+              "default": "soundcheck",
+              "type": "string"
+            },
+            "token": {
+              "description": "Default: GITHUB_TOKEN, else the gh CLI",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "repo"
+          ]
+        }
+      ]
+    },
+    "rules": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "retries": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "screenshotEveryAction": {
+          "default": true,
+          "type": "boolean"
+        }
+      }
+    },
+    "waves": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "areas": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            }
+          },
+          "notBefore": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "id",
+          "areas"
+        ]
+      }
+    },
+    "areas": {
+      "default": "areas/*.yaml",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "name",
+    "targets",
+    "app"
+  ]
+}

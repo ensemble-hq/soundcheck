@@ -1,0 +1,25 @@
+id: github
+title: B. GitHub
+description: The GitHub App, importing, and the Repository page's GitHub setting (None, Follow GitHub, Both ways).
+journeys:
+  - id: install-and-import
+    as: owner-a
+    steps:
+      - explore:
+          goal: Install the GitHub App on the ensemble-e2e organization for a selection of repositories and import one as a new project.
+          startAt: /projects/new
+          try:
+            - Choose Import from GitHub, install the App on ensemble-e2e with "Only select repositories" and pick fixture-small.
+            - Back in Ensemble, import fixture-small.
+            - Use the browser's Back button once on GitHub's install page, then carry on.
+          expect:
+            - Ensemble lists exactly the repositories the App was given.
+            - The import finishes and opens the project.
+            - The project's Repository page shows its GitHub setting.
+      - explore:
+          goal: Remove the repository from the App's selection on GitHub, then check how Ensemble reacts.
+          try:
+            - On github.com, the App's configuration for ensemble-e2e, remove fixture-small from the selection.
+            - Back in Ensemble, open the project and its Repository page.
+          expect:
+            - Ensemble says the repository is no longer reachable and what to do, without losing the project.

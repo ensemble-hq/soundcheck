@@ -1,0 +1,193 @@
+{
+  "$id": "https://github.com/ensemble-hq/soundcheck/schema/area.schema.json",
+  "title": "Soundcheck area file (areas/*.yaml)",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "journeys": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "as": {
+            "description": "The account the journey runs as. Required unless every step is manual or a script",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "steps": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "spec": {
+                      "type": "string"
+                    },
+                    "env": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "spec"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "explore": {
+                      "type": "object",
+                      "properties": {
+                        "goal": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "startAt": {
+                          "description": "A path on the target to open first",
+                          "type": "string"
+                        },
+                        "try": {
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "expect": {
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "budget": {
+                          "description": "Minutes, like 20m. Default: budgets.exploreMinutes",
+                          "type": "string",
+                          "pattern": "^\\d+m$"
+                        },
+                        "model": {
+                          "default": "explorer",
+                          "description": "A key of `models`",
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]*$"
+                        }
+                      },
+                      "required": [
+                        "goal"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "explore"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "script": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "string"
+                        },
+                        "timeout": {
+                          "default": "10m",
+                          "type": "string",
+                          "pattern": "^\\d+[sm]$"
+                        },
+                        "env": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "run"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "script"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "manual": {
+                      "type": "object",
+                      "properties": {
+                        "who": {
+                          "default": "a person",
+                          "type": "string"
+                        },
+                        "checklist": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "checklist"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "manual"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "steps"
+        ]
+      }
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "journeys"
+  ]
+}

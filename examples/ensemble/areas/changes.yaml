@@ -1,0 +1,18 @@
+id: changes
+title: D. Changes
+journeys:
+  - id: change-end-to-end
+    title: A Change from the planning chat to Accept
+    as: owner-a
+    steps:
+      - explore:
+          goal: In the run's canary project, make a small Change end to end and accept it.
+          try:
+            - Start a New Change asking for a one-line edit to the README.
+            - Answer the planning chat's questions briefly; approve the plan.
+            - Wait for the build (use wait), review the diff, and Accept.
+          expect:
+            - The plan names the README edit.
+            - The diff contains only that edit.
+            - After Accept the Change shows as landed, and the README on the project shows the edit.
+          budget: 30m

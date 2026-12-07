@@ -1,0 +1,175 @@
+/**
+ * The contract: what a project fills in for Soundcheck to test it. Two kinds of file:
+ *
+ * - `soundcheck.yaml`, the master file: targets, the vault, the inbox, how the app signs in,
+ *   accounts, integrations, models, budgets, findings, waves, and where the area files are.
+ * - `areas/<area>.yaml`, one per test area: journeys, each a list of steps run as one account.
+ *
+ * Soundcheck never guesses: it runs what these files say and refuses files that don't validate.
+ * The JSON Schema in schema/soundcheck.schema.json is generated from these definitions
+ * (src/schema-gen.ts), so editors can complete and check the YAML.
+ *
+ * Secrets are never values here: a field that holds one takes a reference (see `Ref`).
+ */
+import { z } from "zod";
+
+const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "lower-case letters, digits and dashes");
+
+/**
+ * A reference to a value held elsewhere, resolved only when a step needs it:
+ * `vault:<item>/<field>` (the configured vault), `env:<NAME>`, `keychain:<service>` (macOS),
+ * or a plain string for values that are not secret.
+ */
+export const Ref = z.string().min(1).describe("vault:<item>/<field>, env:<NAME>, keychain:<service>, or a plain non-secret value");
+
+const Selectors = z.object({
+  email: z.string().default("input[type=email]"),
+  password: z.string().default("input[type=password]"),
+  code: z.string().default("input[autocomplete=one-time-code]"),
+  submit: z.string().default("button[type=submit]"),
+});
+
+export const SignIn = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("password-form").describe("Email and password on a page; an emailed code when the app asks for one"),
+    url: z.string().default("/login"),
+    fields: Selectors.prefault({}),
+    emailCode: z.object({ subject: z.string().default("code|verify|sign") }).optional().describe("Read a code from the inbox when the form asks for one"),
+    signedIn: z.string().optional().describe("A URL pattern (regex) the browser reaches when signed in. Default: any page that isn't `url`"),
+  }),
+  z.object({
+    kind: z.literal("email-code").describe("Email, then a code or link sent to the inbox"),
+    url: z.string().default("/login"),
+    fields: Selectors.prefault({}),
+    subject: z.string().default("code|verify|sign"),
+    signedIn: z.string().optional(),
+  }),
+  z.object({ kind: z.literal("human-once").describe("A person signs in once in a kept browser profile (`soundcheck setup --human`)") }),
+  z.object({ kind: z.literal("none").describe("The app needs no sign-in") }),
+]);
+
+export const Target = z.object({
+  url: z.url(),
+  hosts: z.array(z.string()).default([]).describe("Other hosts the app itself lives on (API, previews), which agents may visit"),
+});
+
+export const Vault = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("1password"), vault: z.string(), token: Ref.optional().describe("The service-account token. Default: OP_SERVICE_ACCOUNT_TOKEN") }),
+  z.object({ kind: z.literal("keychain"), prefix: z.string().default("soundcheck") }),
+  z.object({ kind: z.literal("env"), prefix: z.string().default("SOUNDCHECK_SECRET") }),
+]);
+
+export const Inbox = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("cloudflare-worker").describe("inbox-worker/ in this package, behind a catch-all Email Routing rule"),
+    domain: z.string(),
+    url: Ref,
+    token: Ref,
+  }),
+]);
+
+export const Account = z.object({
+  email: z.string().optional().describe("Default: <account id>@<inbox domain>"),
+  role: z.string().optional().describe("What this account is for, in words: shown to agents and in SETUP.md"),
+  credentials: z.string().optional().describe("The vault item with this account's `password` for the app. Default: app-<account id>"),
+  integrations: z.array(id).default([]),
+});
+
+export const Integration = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("github"), account: z.string().default("github-{account}").describe("Vault item with username, password and the TOTP field"), org: z.string().optional() }),
+  z.object({ kind: z.literal("google"), signIn: z.literal("human-once").default("human-once") }),
+  z.object({ kind: z.literal("linear") }),
+  z.object({ kind: z.literal("slack"), workspace: z.string() }),
+  z.object({ kind: z.literal("stripe-test").describe("Stripe's public test cards are given to agents; a live Checkout page stops the step") }),
+  z.object({
+    kind: z.literal("custom"),
+    hosts: z.array(z.string()).min(1),
+    signIn: SignIn,
+    account: z.string().optional().describe("Vault item for this integration's sign-in"),
+  }),
+]);
+
+export const Model = z.object({
+  provider: z.enum(["anthropic", "openai-compatible"]),
+  model: z.string(),
+  baseUrl: Ref.optional(),
+  apiKey: Ref.optional().describe("Default: the provider's own environment variable"),
+  effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+  maxOutputTokens: z.number().int().positive().default(16000),
+  pricePerMTok: z.object({ input: z.number(), output: z.number() }).optional().describe("For the spend budget"),
+});
+
+export const Budgets = z.object({
+  modelUsd: z.number().positive().optional(),
+  modelTokens: z.number().int().positive().optional(),
+  exploreMinutes: z.number().positive().default(15),
+  exploreActions: z.number().int().positive().default(120),
+  stopAt: z.number().min(0).max(1).default(0.8).describe("Pause the run at this share of a budget"),
+});
+
+export const Findings = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("jsonl") }),
+  z.object({ kind: z.literal("github-issues"), repo: z.string().regex(/^[^/]+\/[^/]+$/), label: z.string().default("soundcheck"), token: Ref.optional().describe("Default: GITHUB_TOKEN, else the gh CLI") }),
+]);
+
+export const Wave = z.object({ id, areas: z.array(id).min(1), notBefore: z.iso.datetime({ offset: true }).optional() });
+
+export const Master = z.object({
+  version: z.literal(1),
+  name: z.string(),
+  targets: z.record(id, Target).refine((t) => Object.keys(t).length > 0, "at least one target"),
+  defaultTarget: id.optional(),
+  vault: Vault.optional(),
+  inbox: Inbox.optional(),
+  app: z.object({
+    signIn: SignIn,
+    surfaces: z.object({ api: z.string().optional(), mcp: z.string().optional(), cli: z.string().optional() }).default({}),
+    notes: z.string().optional().describe("What the app is, in a few sentences, for agents"),
+  }),
+  accounts: z.record(id, Account).default({}),
+  integrations: z.record(id, Integration).default({}),
+  models: z.record(id, Model).default({}),
+  budgets: Budgets.prefault({}),
+  findings: Findings.default({ kind: "jsonl" }),
+  rules: z.object({ retries: z.number().int().min(0).default(0), screenshotEveryAction: z.boolean().default(true) }).prefault({}),
+  waves: z.array(Wave).default([]),
+  areas: z.union([z.string(), z.array(z.string())]).default("areas/*.yaml"),
+});
+
+export const SpecStep = z.object({ spec: z.string(), env: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional() });
+export const ExploreStep = z.object({
+  explore: z.object({
+    goal: z.string().min(1),
+    startAt: z.string().optional().describe("A path on the target to open first"),
+    try: z.array(z.string()).default([]),
+    expect: z.array(z.string()).default([]),
+    budget: z.string().regex(/^\d+m$/).optional().describe("Minutes, like 20m. Default: budgets.exploreMinutes"),
+    model: id.default("explorer").describe("A key of `models`"),
+  }),
+});
+export const ScriptStep = z.object({ script: z.object({ run: z.string(), timeout: z.string().regex(/^\d+[sm]$/).default("10m"), env: z.record(z.string(), z.string()).optional() }) });
+export const ManualStep = z.object({ manual: z.object({ who: z.string().default("a person"), checklist: z.array(z.string()).min(1) }) });
+export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep]);
+
+export const Journey = z.object({
+  id,
+  title: z.string().optional(),
+  as: id.optional().describe("The account the journey runs as. Required unless every step is manual or a script"),
+  target: id.optional(),
+  steps: z.array(Step).min(1),
+});
+
+export const Area = z.object({
+  id,
+  title: z.string(),
+  description: z.string().optional(),
+  journeys: z.array(Journey).min(1),
+});
+
+export type Master = z.infer<typeof Master>;
+export type Area = z.infer<typeof Area>;
+export type Journey = z.infer<typeof Journey>;
+export type Step = z.infer<typeof Step>;
+export type Model = z.infer<typeof Model>;
+export type Integration = z.infer<typeof Integration>;
+export type SignIn = z.infer<typeof SignIn>;

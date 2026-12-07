@@ -1,0 +1,42 @@
+{
+  "name": "@ensemble-hq/soundcheck",
+  "version": "0.1.0",
+  "description": "End-to-end testing of any web app on its real deployment, with real accounts: a fixed YAML contract, run by scripts and by AI agents with any model.",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "soundcheck": "dist/cli.js" },
+  "exports": {
+    ".": "./dist/index.js",
+    "./test": "./dist/test.js",
+    "./schema.json": "./schema/soundcheck.schema.json",
+    "./area.schema.json": "./schema/area.schema.json"
+  },
+  "files": ["dist", "schema", "docs", "inbox-worker/worker.js", "inbox-worker/wrangler.toml", "README.md", "LICENSE"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "tsc -p . && node dist/schema-gen.js",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node --test --import tsx 'test/*.test.ts'",
+    "check:example": "node dist/cli.js check examples/ensemble"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
+    "tinyglobby": "0.2.17",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.50.0",
+    "openai": ">=6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "openai": { "optional": true }
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.15.0",
+    "openai": "7.71.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

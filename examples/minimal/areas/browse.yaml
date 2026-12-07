@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../schema/area.schema.json
+id: browse
+title: Browsing and the basket
+journeys:
+  - id: add-to-basket
+    steps:
+      - explore:
+          goal: Find a product, add two of it to the basket, and check the basket.
+          expect:
+            - The basket shows the product with quantity 2 and the right total.

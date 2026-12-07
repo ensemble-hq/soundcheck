@@ -1,0 +1,16 @@
+id: billing
+title: H. Billing and credits
+journeys:
+  - id: upgrade-with-test-cards
+    as: owner-a
+    steps:
+      - explore:
+          goal: Upgrade the workspace from Free to Starter through Stripe Checkout in test mode.
+          startAt: /settings/billing
+          try:
+            - Start the upgrade to Starter.
+            - On Checkout, first pay with the declined test card 4000 0000 0000 0002, then with 4242 4242 4242 4242.
+          expect:
+            - Checkout shows it is in test mode (otherwise stop, blocked).
+            - The declined card shows a clear error and nothing changes in Ensemble.
+            - After paying, the Billing page shows Starter, and a receipt email arrives.

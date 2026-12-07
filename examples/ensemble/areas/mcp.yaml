@@ -1,0 +1,13 @@
+id: mcp
+title: F. Agent access through MCP
+journeys:
+  - id: connector-in-claude
+    title: The connector in Claude.ai, Claude Code, Cursor and ChatGPT
+    steps:
+      - manual:
+          who: Scott
+          checklist:
+            - In Claude.ai, add https://app.shipensemble.com/mcp as a custom connector and sign in as owner-a.
+            - Ask Claude to list owner-a's projects; the canary project is listed.
+            - Ask Claude to start a Change in the canary project; it appears in Ensemble.
+            - Revoke the connector in Ensemble's settings; the next call from Claude fails and asks to sign in.

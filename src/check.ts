@@ -1,0 +1,103 @@
+/**
+ * `soundcheck check`: is the contract complete, and is everything it names in place?
+ * Validation and cross-references come from load(). This adds the list of things a person has to
+ * create before a run (vault items, the inbox, model keys, human sign-ins), written as SETUP.md,
+ * and with `--secrets`, whether each of those can actually be read (values are never shown).
+ */
+import type { Project } from "./load.js";
+import { credentialsItem, emailOf } from "./load.js";
+import { Vault, resolveRef } from "./secrets.js";
+
+export interface Need {
+  what: string;
+  /** How to check it: a vault field, or a reference. */
+  probe?: { item: string; field: string } | { ref: string } | { totp: string };
+  human?: boolean;
+}
+
+export function needs(p: Project): Need[] {
+  const m = p.master;
+  const out: Need[] = [];
+  if (m.inbox) {
+    out.push({ what: `An inbox for *@${m.inbox.domain}: deploy inbox-worker/ and route the domain's mail to it (catch-all)` });
+    out.push({ what: `Inbox URL (${m.inbox.url})`, probe: { ref: m.inbox.url } });
+    out.push({ what: `Inbox token (${m.inbox.token})`, probe: { ref: m.inbox.token } });
+  }
+  if (m.vault?.kind === "1password") out.push({ what: `1Password vault "${m.vault.vault}" and a read-only service account for it`, probe: m.vault.token ? { ref: m.vault.token } : undefined });
+  const usesPassword = m.app.signIn.kind === "password-form";
+  for (const [id, a] of Object.entries(m.accounts)) {
+    let email = "";
+    try {
+      email = emailOf(p, id);
+    } catch {}
+    out.push({ what: `App account "${id}"${email ? ` (${email})` : ""}${a.role ? `: ${a.role}` : ""}` });
+    if (usesPassword) out.push({ what: `  vault item ${credentialsItem(p, id)}, field password`, probe: { item: credentialsItem(p, id), field: "password" } });
+    if (m.app.signIn.kind === "human-once") out.push({ what: `  a person signs ${id} in to the app once: soundcheck setup --human ${id}`, human: true });
+    for (const name of a.integrations) {
+      const integ = m.integrations[name];
+      switch (integ?.kind) {
+        case "github": {
+          const item = integ.account.replace("{account}", id);
+          out.push({ what: `  GitHub account for ${id}${integ.org ? `, member of ${integ.org}` : ""}, two-factor by authenticator app` });
+          out.push({ what: `  vault item ${item}, field username`, probe: { item, field: "username" } });
+          out.push({ what: `  vault item ${item}, field password`, probe: { item, field: "password" } });
+          out.push({ what: `  vault item ${item}, its one-time password (1Password) or totp-seed`, probe: { totp: item } });
+          break;
+        }
+        case "google":
+          out.push({ what: `  Google account for ${id}; a person signs it in once: soundcheck setup --human ${id}`, human: true });
+          break;
+        case "linear":
+          out.push({ what: `  Linear account for ${id} on its email (signs in with an emailed code)` });
+          break;
+        case "slack":
+          out.push({ what: `  ${id} in Slack workspace ${integ.workspace} on its email (signs in with an emailed code)` });
+          break;
+        case "stripe-test":
+          out.push({ what: `  The app's Stripe account in test mode for this target` });
+          break;
+        case "custom":
+          out.push({ what: `  ${name} account for ${id} (${integ.hosts.join(", ")})`, human: integ.signIn.kind === "human-once" });
+          if (integ.account) out.push({ what: `  vault item ${integ.account}, field password`, probe: { item: integ.account, field: "password" } });
+          break;
+      }
+    }
+  }
+  for (const [key, model] of Object.entries(m.models)) {
+    const ref = model.apiKey ?? (model.provider === "anthropic" ? "env:ANTHROPIC_API_KEY" : "env:OPENAI_API_KEY");
+    out.push({ what: `Model "${key}" (${model.provider} ${model.model}): API key ${ref}`, probe: { ref } });
+  }
+  if (m.findings.kind === "github-issues")
+    out.push({ what: `Findings go to ${m.findings.repo} issues with label "${m.findings.label}": a token that can open issues there (${m.findings.token ?? "GITHUB_TOKEN or gh"})`, probe: m.findings.token ? { ref: m.findings.token } : undefined });
+  return out;
+}
+
+/** Tries each probe. Returns what could not be read; never a value. */
+export async function probe(p: Project, list: Need[]): Promise<Map<Need, string>> {
+  const vault = new Vault(p.master.vault);
+  const bad = new Map<Need, string>();
+  for (const n of list) {
+    if (!n.probe) continue;
+    try {
+      if ("ref" in n.probe) resolveRef(n.probe.ref, vault);
+      else if ("totp" in n.probe) vault.totp(n.probe.totp);
+      else vault.read(n.probe.item, n.probe.field);
+    } catch (e) {
+      bad.set(n, (e as Error).message);
+    }
+  }
+  return bad;
+}
+
+export function setupDoc(p: Project, list: Need[], bad?: Map<Need, string>): string {
+  const mark = (n: Need) => (!bad ? "[ ]" : !n.probe ? "[ ]" : bad.has(n) ? "[ ]" : "[x]");
+  return [
+    `# Setting up Soundcheck for ${p.master.name}`,
+    "",
+    "Generated by `soundcheck check --setup` from soundcheck.yaml. Create each of these, then run `soundcheck check --secrets` to confirm the readable ones, and `soundcheck setup` to sign the accounts in.",
+    "Secrets go in the vault only: never in this file, the repo, chat or logs.",
+    "",
+    ...list.map((n) => `${n.what.startsWith("  ") ? "  " : ""}- ${mark(n)} ${n.what.trim()}${n.human ? " (needs a person)" : ""}${bad?.has(n) ? ` (not readable: ${bad.get(n)})` : ""}`),
+    "",
+  ].join("\n");
+}
