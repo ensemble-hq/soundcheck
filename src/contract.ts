@@ -139,7 +139,7 @@ export const Master = z.object({
 export const SpecStep = z.object({ spec: z.string(), env: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional() });
 export const ExploreStep = z.object({
   explore: z.object({
-    goal: z.string().min(1),
+    goal: z.string().min(1).describe("One sentence. `${env:NAME}` is filled from the environment (not for secrets), here and in startAt, try and expect"),
     startAt: z.string().optional().describe("A path on the target to open first"),
     try: z.array(z.string()).default([]),
     expect: z.array(z.string()).default([]),
@@ -147,7 +147,14 @@ export const ExploreStep = z.object({
     model: id.default("explorer").describe("A key of `models`"),
   }),
 });
-export const ScriptStep = z.object({ script: z.object({ run: z.string(), timeout: z.string().regex(/^\d+[sm]$/).default("10m"), env: z.record(z.string(), z.string()).optional() }) });
+export const ScriptStep = z.object({
+  script: z.object({
+    run: z.string(),
+    timeout: z.string().regex(/^\d+[sm]$/).default("10m"),
+    env: z.record(z.string(), z.string()).optional().describe("Values may be references (vault:, env:, keychain:), resolved when the step runs"),
+    interactive: z.boolean().default(false).describe("The script talks to a person at the terminal (a drill): it gets the terminal's input, and its output is shown as well as logged"),
+  }),
+});
 export const ManualStep = z.object({ manual: z.object({ who: z.string().default("a person"), checklist: z.array(z.string()).min(1) }) });
 export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep]);
 
@@ -156,6 +163,7 @@ export const Journey = z.object({
   title: z.string().optional(),
   as: id.optional().describe("The account the journey runs as. Required unless every step is manual or a script"),
   target: id.optional(),
+  onDemand: z.boolean().default(false).describe("Runs only when named with --journey: for journeys that can happen once, like a first sign-up"),
   steps: z.array(Step).min(1),
 });
 

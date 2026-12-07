@@ -26,3 +26,12 @@ test("a broken contract lists every problem", () => {
   const text = problems.map((p) => `${p.where}: ${p.message}`).join("\n");
   for (const want of [/defaultTarget/, /no account "b"|account "b"/, /missing\.spec\.ts/, /gpt/, /nope/, /used twice/, /inbox/, /vault/, /checklist/]) assert.match(text, want);
 });
+
+test("explore text takes values from the environment", async () => {
+  const { expand } = await import("../src/runners/explore.js");
+  process.env.SC_PATH = "acme/web";
+  const e = expand({ goal: "Open /${env:SC_PATH}", try: ["x ${env:SC_PATH}"], expect: [], model: "explorer" });
+  assert.equal(e.goal, "Open /acme/web");
+  assert.equal(e.try[0], "x acme/web");
+  assert.throws(() => expand({ goal: "${env:SC_NOPE}", try: [], expect: [], model: "explorer" }), /SC_NOPE/);
+});

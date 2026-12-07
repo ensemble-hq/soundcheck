@@ -4,20 +4,33 @@
   "description": "End-to-end testing of any web app on its real deployment, with real accounts: a fixed YAML contract, run by scripts and by AI agents with any model.",
   "license": "MIT",
   "type": "module",
-  "bin": { "soundcheck": "dist/cli.js" },
+  "bin": {
+    "soundcheck": "dist/cli.js"
+  },
   "exports": {
     ".": "./dist/index.js",
     "./test": "./dist/test.js",
     "./schema.json": "./schema/soundcheck.schema.json",
     "./area.schema.json": "./schema/area.schema.json"
   },
-  "files": ["dist", "schema", "docs", "inbox-worker/worker.js", "inbox-worker/wrangler.toml", "README.md", "LICENSE"],
-  "engines": { "node": ">=22" },
+  "files": [
+    "dist",
+    "schema",
+    "docs",
+    "inbox-worker/worker.js",
+    "inbox-worker/wrangler.toml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsc -p . && node dist/schema-gen.js",
     "typecheck": "tsc -p . --noEmit",
     "test": "node --test --import tsx 'test/*.test.ts'",
-    "check:example": "node dist/cli.js check examples/ensemble"
+    "check:example": "node dist/cli.js check examples/ensemble",
+    "prepare": "tsc -p . && node dist/schema-gen.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",
@@ -30,7 +43,9 @@
     "openai": ">=6.0.0"
   },
   "peerDependenciesMeta": {
-    "openai": { "optional": true }
+    "openai": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

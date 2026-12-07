@@ -70,7 +70,7 @@ export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: 
   outer: for (const area of areas) {
     log(`\n${area.title}`);
     for (const journey of area.journeys) {
-      if (o.journeys?.length && !o.journeys.includes(journey.id)) continue;
+      if (o.journeys?.length ? !o.journeys.includes(journey.id) : journey.onDemand) continue;
       const tkey = journey.target ?? o.target;
       const ctx = tkey && tkey !== base.target.key ? (ctxFor.get(tkey) ?? makeContext(project, { target: tkey, run: base.run })) : base;
       ctxFor.set(ctx.target.key, ctx);

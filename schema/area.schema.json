@@ -36,6 +36,11 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]*$"
           },
+          "onDemand": {
+            "default": false,
+            "description": "Runs only when named with --journey: for journeys that can happen once, like a first sign-up",
+            "type": "boolean"
+          },
           "steps": {
             "minItems": 1,
             "type": "array",
@@ -73,7 +78,8 @@
                       "properties": {
                         "goal": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "description": "One sentence. `${env:NAME}` is filled from the environment (not for secrets), here and in startAt, try and expect"
                         },
                         "startAt": {
                           "description": "A path on the target to open first",
@@ -129,6 +135,7 @@
                           "pattern": "^\\d+[sm]$"
                         },
                         "env": {
+                          "description": "Values may be references (vault:, env:, keychain:), resolved when the step runs",
                           "type": "object",
                           "propertyNames": {
                             "type": "string"
@@ -136,6 +143,11 @@
                           "additionalProperties": {
                             "type": "string"
                           }
+                        },
+                        "interactive": {
+                          "default": false,
+                          "description": "The script talks to a person at the terminal (a drill): it gets the terminal's input, and its output is shown as well as logged",
+                          "type": "boolean"
                         }
                       },
                       "required": [

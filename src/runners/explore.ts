@@ -144,8 +144,31 @@ function systemPrompt(sc: StepContext, e: Explore, secretNames: string[]): strin
     .join("\n");
 }
 
-export async function runExplore(sc: StepContext, e: Explore): Promise<StepResult> {
+/**
+ * Fills `${env:NAME}` in a step's text from the environment: for values a run is given (a project's
+ * path, a preview URL), never secrets. Throws when one is not set.
+ */
+export function expand(e: Explore): Explore {
+  const missing: string[] = [];
+  const fill = (t: string) =>
+    t.replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, n: string) => {
+      const v = process.env[n];
+      if (v === undefined || v === "") missing.push(n);
+      return v ?? "";
+    });
+  const out = { ...e, goal: fill(e.goal), startAt: e.startAt && fill(e.startAt), try: e.try.map(fill), expect: e.expect.map(fill) };
+  if (missing.length) throw new Error(`set ${[...new Set(missing)].join(", ")} for this step`);
+  return out;
+}
+
+export async function runExplore(sc: StepContext, step: Explore): Promise<StepResult> {
   const { ctx, account } = sc;
+  let e: Explore;
+  try {
+    e = expand(step);
+  } catch (err) {
+    return { status: "blocked", summary: (err as Error).message };
+  }
   const cfg = ctx.project.master.models[e.model];
   if (!cfg) return { status: "blocked", summary: `no model "${e.model}"` };
   const plugin = await modelFor(ctx, e.model);
