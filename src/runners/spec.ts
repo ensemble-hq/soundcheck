@@ -11,6 +11,7 @@ import path from "node:path";
 import type { SpecStep } from "../contract.js";
 import type { z } from "zod";
 import { redact } from "../secrets.js";
+import { readOutputs } from "../steps.js";
 import type { StepContext, StepResult } from "./types.js";
 
 export function soundcheckEnv(sc: StepContext): Record<string, string> {
@@ -24,6 +25,7 @@ export function soundcheckEnv(sc: StepContext): Record<string, string> {
     SOUNDCHECK_JOURNEY: sc.journey.id,
     SOUNDCHECK_STEP: String(sc.index),
     SOUNDCHECK_STEP_DIR: sc.dir,
+    SOUNDCHECK_OUTPUTS: path.join(sc.dir, "outputs.env"),
     SOUNDCHECK_BASE_URL: sc.ctx.target.url,
     ...(sc.account ? { SOUNDCHECK_ACCOUNT: sc.account } : {}),
   };
@@ -62,7 +64,7 @@ export async function runSpec(sc: StepContext, step: z.infer<typeof SpecStep>): 
   log.end();
   const counts = readCounts(report);
   const summary = counts ? `${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped` : `playwright exited ${code}`;
-  return { status: code === 0 ? "passed" : "failed", summary };
+  return { status: code === 0 ? "passed" : "failed", summary, outputs: readOutputs(path.join(sc.dir, "outputs.env")) };
 }
 
 function readCounts(report: string): { passed: number; failed: number; skipped: number } | null {

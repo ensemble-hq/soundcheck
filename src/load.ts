@@ -8,6 +8,7 @@ import path from "node:path";
 import { globSync } from "tinyglobby";
 import YAML from "yaml";
 import { Area, Master, type TypedCheck } from "./contract.js";
+import { inputsInRun, inputsOf } from "./steps.js";
 
 export interface Problem {
   file: string;
@@ -97,7 +98,24 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
       const needsAccount = m.app.signIn.kind !== "none" && j.steps.some((s) => "spec" in s || "explore" in s);
       if (needsAccount) need(!!j.as, f, `${at}.as`, "spec and explore steps run as an account (the app has a sign-in): set `as`");
       if (j.as) need(!!m.accounts[j.as], f, `${at}.as`, `no account "${j.as}"`);
+      const stepIds = new Map<string, number>();
       j.steps.forEach((s, si) => {
+        const sat = `${at}.steps.${si}`;
+        if (s.id) {
+          need(!stepIds.has(s.id), f, `${sat}.id`, `step id "${s.id}" is used twice in this journey`);
+          stepIds.set(s.id, si);
+        }
+        for (const ref of inputsOf(s)) {
+          const from = stepIds.get(ref.id);
+          const src = from === undefined || from >= si ? undefined : j.steps[from];
+          if (!src) problems.push({ file: f, where: `${sat}.${ref.at}`, message: `\${step.${ref.id}.${ref.name}}: no earlier step "${ref.id}" in this journey` });
+          else if (!(src.outputs && ref.name in src.outputs) && !("explore" in src && ref.name === "url"))
+            problems.push({ file: f, where: `${sat}.${ref.at}`, message: `\${step.${ref.id}.${ref.name}}: step "${ref.id}" has no output "${ref.name}"` });
+        }
+        if (inputsInRun(s).length) problems.push({ file: f, where: sat, message: "a script's run can't take ${step.…} values (they'd be shell code): pass them in env and use $NAME" });
+        if ("manual" in s && s.outputs) problems.push({ file: f, where: `${sat}.outputs`, message: "manual steps have no outputs" });
+        if ("api" in s) for (const [k, p] of Object.entries(s.outputs ?? {})) need(p.startsWith("$"), f, `${sat}.outputs.${k}`, `an api step's output is a JSON path, like $.id`);
+        for (const [pi, p] of (s.preconditions ?? []).entries()) if ("api" in p) checkProblems({ api: p.api, within: p.api.within }, j.as).forEach((msg) => problems.push({ file: f, where: `${sat}.preconditions.${pi}`, message: msg }));
         if ("spec" in s) need(fs.existsSync(path.resolve(dir, s.spec)), f, `${at}.steps.${si}.spec`, `no file ${s.spec}`);
         if ("explore" in s) need(!!m.models[s.explore.model], f, `${at}.steps.${si}.explore.model`, `no model "${s.explore.model}" in \`models\``);
         if ("explore" in s && s.explore.judge) need(!!m.models[s.explore.judge.model], f, `${at}.steps.${si}.explore.judge.model`, `no model "${s.explore.judge.model}" in \`models\``);

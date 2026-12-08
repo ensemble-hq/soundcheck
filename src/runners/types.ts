@@ -13,6 +13,8 @@ export interface StepContext {
   dir: string;
   spend: Spend;
   log(line: string): void;
+  /** Values from earlier steps this step was filled with (`<id>.<name>` → value). */
+  inputs?: Record<string, string>;
 }
 
 export type Status = "passed" | "failed" | "blocked" | "waiting" | "skipped";
@@ -23,6 +25,8 @@ export interface StepResult {
   ms?: number;
   findings?: number;
   evidence?: string[];
+  /** Values this step hands to later steps (its declared `outputs`). */
+  outputs?: Record<string, string>;
   /** An explore step's expectations, each with its result and who decided it. */
   expectations?: ExpectationResult[];
 }

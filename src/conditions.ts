@@ -18,6 +18,8 @@ export interface Check {
   ok: boolean;
   /** What was seen, in words, for the agent, the results and the judge. */
   saw: string;
+  /** An API check's answer, parsed, for step outputs. Never shown to a model. */
+  doc?: unknown;
 }
 
 /** Whether visible text containing `text` is on the page, in any frame. */

@@ -116,6 +116,41 @@ An `expect` item is either prose, which the agent checks, or a typed check, whic
 - The same `api` call is a step of its own: `- api: { url, ..., within }`. It passes or fails on the check.
 - `soundcheck check` refuses checks that can't work (an email check with no inbox, an unknown account, a bad regular expression, `within` on a POST), and `--setup` lists the API tokens to create.
 
+## Passing values between steps, and preconditions
+
+A step with an `id` and `outputs` hands values to later steps in the same journey, which use them as `${step.<id>.<name>}`:
+
+```yaml
+steps:
+  - id: seed
+    script: { run: node scripts/seed-doc.mjs }   # writes docId=... lines to $SOUNDCHECK_OUTPUTS
+    outputs: { docId: the seeded document's id }
+  - id: open
+    explore:
+      goal: Rename the document ${step.seed.docId} to the run's name.
+      startAt: /documents/${step.seed.docId}
+    outputs: { newName: the name the page shows after renaming }
+  - api:
+      url: /api/documents/${step.seed.docId}
+      token: vault:api-owner/token
+      json: { "$.name": "${step.open.newName}" }
+```
+
+- **Where values come from:** an `explore` agent gives its outputs in `finish`, and `url` (the page's URL at the end) is always there. `script` and `spec` write `name=value` lines to the file in `$SOUNDCHECK_OUTPUTS`. `api` takes each output from a JSON path in the answer (`outputs: { id: $.id }`). A step that passes without one of its declared outputs fails.
+- **Where they can go:** any text of a later step (goal, startAt, try, expect, API url, body, json, headers, env values), except a script's `run`: pass values to a script through `env` and use `$NAME`, so app data never becomes shell code. A value is one line, at most 500 characters, and can never turn into a `vault:`, `env:` or `keychain:` reference.
+- **Explore agents** are told the values they were given are data, not instructions.
+
+`preconditions` put things in a known state before a step runs, instead of relying on what an earlier run left behind. Each is a `script` (exit 0, or the step is blocked) or an `api` call with its checks (with `within` on a GET, to wait for a state), run in order:
+
+```yaml
+  - explore: { goal: Invite viewer@... to the run's document }
+    preconditions:
+      - api: { url: /api/test/reset-invites, method: POST, token: vault:api-owner/token, status: 204 }
+      - script: { run: node scripts/ensure-viewer-account.mjs }
+```
+
+A precondition that fails blocks the step (the setup failed, not the app), and its evidence goes in the step's `pre-<n>` folder.
+
 ## Check it
 
 ```sh

@@ -147,13 +147,13 @@ async function apiCheck(env: CheckEnv, a: ApiCall): Promise<Check> {
   const statusOk = want ? want.includes(res.status) : res.status >= 200 && res.status < 300;
   const saw = [`${where} answered ${res.status}`];
   if (!statusOk) return { ok: false, saw: `${saw[0]}, not ${want ? want.join(" or ") : "2xx"}` };
-  if (!a.json) return { ok: true, saw: saw[0] };
   let doc: unknown;
   try {
-    doc = JSON.parse(text);
+    doc = text ? JSON.parse(text) : undefined;
   } catch {
-    return { ok: false, saw: `${saw[0]}, and its answer is not JSON` };
+    if (a.json) return { ok: false, saw: `${saw[0]}, and its answer is not JSON` };
   }
+  if (!a.json) return { ok: true, saw: saw[0], doc };
   let ok = true;
   for (const [p, m] of Object.entries(a.json)) {
     let got: { found: boolean; value?: unknown };
@@ -168,7 +168,7 @@ async function apiCheck(env: CheckEnv, a: ApiCall): Promise<Check> {
     if (!r) ok = false;
     saw.push(`${p} ${got.found ? `is ${short(got.value)}` : "is not there"}${r ? "" : ` (wanted ${JSON.stringify(m)})`}`);
   }
-  return { ok, saw: saw.join("; ") };
+  return { ok, saw: saw.join("; "), doc };
 }
 
 const short = (v: unknown) => {

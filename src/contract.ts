@@ -196,7 +196,31 @@ export const TypedCheck = z.union([
 ]);
 export type TypedCheck = z.infer<typeof TypedCheck>;
 
-export const SpecStep = z.object({ spec: z.string(), env: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional() });
+const ScriptBody = z.object({
+  run: z.string(),
+  timeout: z.string().regex(/^\d+[sm]$/).default("10m"),
+  env: z.record(z.string(), z.string()).optional().describe("Values may be references (vault:, env:, keychain:), resolved when the step runs, and ${step.<id>.<name>}"),
+  interactive: z.boolean().default(false).describe("The script talks to a person at the terminal (a drill): it gets the terminal's input, and its output is shown as well as logged"),
+});
+
+/** Something that must be true, or be made true, before a step runs. If it fails, the step is blocked. */
+export const Precondition = z.union([
+  z.object({ script: ScriptBody }).strict().describe("Run a command first (to seed a record, reset an account); exit 0 or the step is blocked"),
+  z.object({ api: ApiCall.extend({ within }) }).strict().describe("Make an HTTP call first, and check its answer; with within (GET or HEAD), wait for a state"),
+]);
+
+const outputName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "letters, digits and _");
+/** Keys every step kind takes. */
+const common = {
+  id: id.optional().describe("Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}"),
+  outputs: z
+    .record(outputName, z.string())
+    .optional()
+    .describe("Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer"),
+  preconditions: z.array(Precondition).optional().describe("Run before the step, in order, to put things in a known state; one that fails blocks the step"),
+};
+
+export const SpecStep = z.object({ spec: z.string(), env: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(), ...common });
 export const ExploreStep = z.object({
   explore: z.object({
     goal: z.string().min(1).describe("One sentence. `${env:NAME}` is filled from the environment (not for secrets), here and in startAt, try and expect"),
@@ -213,18 +237,13 @@ export const ExploreStep = z.object({
       .optional()
       .describe("This step's judge: `false` for none, or another model. Default: the master file's `judge`"),
   }),
+  ...common,
 });
-export const ScriptStep = z.object({
-  script: z.object({
-    run: z.string(),
-    timeout: z.string().regex(/^\d+[sm]$/).default("10m"),
-    env: z.record(z.string(), z.string()).optional().describe("Values may be references (vault:, env:, keychain:), resolved when the step runs"),
-    interactive: z.boolean().default(false).describe("The script talks to a person at the terminal (a drill): it gets the terminal's input, and its output is shown as well as logged"),
-  }),
-});
-export const ManualStep = z.object({ manual: z.object({ who: z.string().default("a person"), checklist: z.array(z.string()).min(1) }) });
+export const ScriptStep = z.object({ script: ScriptBody, ...common });
+export const ManualStep = z.object({ manual: z.object({ who: z.string().default("a person"), checklist: z.array(z.string()).min(1) }), ...common });
 export const ApiStep = z.object({
   api: ApiCall.extend({ within }).describe("An HTTP call the runner makes and checks: for what isn't on a page, like a record another system created"),
+  ...common,
 });
 export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep, ApiStep]);
 
@@ -251,4 +270,5 @@ export type Step = z.infer<typeof Step>;
 export type Model = z.infer<typeof Model>;
 export type Integration = z.infer<typeof Integration>;
 export type SignIn = z.infer<typeof SignIn>;
+export type Precondition = z.infer<typeof Precondition>;
 export type StepKind = "spec" | "explore" | "script" | "manual" | "api";
