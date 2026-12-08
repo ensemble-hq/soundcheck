@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { globSync } from "tinyglobby";
 import YAML from "yaml";
-import { Area, Master } from "./contract.js";
+import { Area, Master, type TypedCheck } from "./contract.js";
 
 export interface Problem {
   file: string;
@@ -99,8 +99,41 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
       j.steps.forEach((s, si) => {
         if ("spec" in s) need(fs.existsSync(path.resolve(dir, s.spec)), f, `${at}.steps.${si}.spec`, `no file ${s.spec}`);
         if ("explore" in s) need(!!m.models[s.explore.model], f, `${at}.steps.${si}.explore.model`, `no model "${s.explore.model}" in \`models\``);
+        const checks: Array<[string, TypedCheck]> =
+          "explore" in s
+            ? s.explore.expect.flatMap((x, xi) => (typeof x === "string" ? [] : [[`${at}.steps.${si}.explore.expect.${xi}`, x] as [string, TypedCheck]]))
+            : "api" in s
+              ? [[`${at}.steps.${si}.api`, { api: s.api, within: s.api.within }]]
+              : [];
+        for (const [where, c] of checks) checkProblems(c, j.as).forEach((msg) => problems.push({ file: f, where, message: msg }));
       });
     });
+  }
+
+  function checkProblems(c: TypedCheck, as?: string): string[] {
+    const out: string[] = [];
+    const regex = (what: string, re?: string) => {
+      if (re === undefined) return;
+      try {
+        new RegExp(re);
+      } catch {
+        out.push(`${what} "${re}" is not a valid regular expression`);
+      }
+    };
+    if ("url" in c) regex("url", c.url);
+    if ("email" in c) {
+      if (!m.inbox) out.push("an email check reads the inbox: add `inbox`");
+      const to = c.email.to;
+      if (to && !to.includes("@") && !m.accounts[to]) out.push(`no account "${to}"`);
+      if (!to && !as) out.push("an email check needs `to`, or a journey with `as`");
+      regex("subject", c.email.subject);
+      regex("body", c.email.body);
+    }
+    if ("api" in c) {
+      if (c.within && !["GET", "HEAD"].includes(c.api.method)) out.push(`within repeats the call, so it is only for GET or HEAD, not ${c.api.method}`);
+      for (const v of Object.values(c.api.json ?? {})) if (v && typeof v === "object" && "matches" in v) regex("matches", v.matches);
+    }
+    return out;
   }
 
   const out = problems.map((p) => ({ ...p, file: rel(p.file) }));

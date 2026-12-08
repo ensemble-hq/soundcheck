@@ -94,9 +94,238 @@
                         },
                         "expect": {
                           "default": [],
+                          "description": "What must be true at the end. Prose is checked by the agent (and the judge); typed checks (text, role, url, email, api) by the runner itself",
                           "type": "array",
                           "items": {
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "description": "Visible text on the page, in any frame (case ignored, part of a line is enough)"
+                                      },
+                                      "within": {
+                                        "description": "Poll until true, for at most this long (30s, 2m). Default: check once",
+                                        "type": "string",
+                                        "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                                      }
+                                    },
+                                    "required": [
+                                      "text"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "role": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "description": "An ARIA role, like button, link, heading, dialog"
+                                      },
+                                      "name": {
+                                        "description": "Its accessible name (part of it is enough)",
+                                        "type": "string"
+                                      },
+                                      "within": {
+                                        "description": "Poll until true, for at most this long (30s, 2m). Default: check once",
+                                        "type": "string",
+                                        "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                                      }
+                                    },
+                                    "required": [
+                                      "role"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "url": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "description": "A regular expression the page's URL matches"
+                                      },
+                                      "within": {
+                                        "description": "Poll until true, for at most this long (30s, 2m). Default: check once",
+                                        "type": "string",
+                                        "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                                      }
+                                    },
+                                    "required": [
+                                      "url"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "email": {
+                                        "type": "object",
+                                        "properties": {
+                                          "to": {
+                                            "description": "An account id, or an address at the inbox domain. Default: the journey's account",
+                                            "type": "string"
+                                          },
+                                          "subject": {
+                                            "description": "A regular expression the subject matches (case ignored)",
+                                            "type": "string"
+                                          },
+                                          "body": {
+                                            "description": "A regular expression the text matches (case ignored)",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      "within": {
+                                        "description": "Poll until true, for at most this long (30s, 2m). Default: check once",
+                                        "type": "string",
+                                        "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                                      }
+                                    },
+                                    "required": [
+                                      "email"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "api": {
+                                        "type": "object",
+                                        "properties": {
+                                          "url": {
+                                            "type": "string",
+                                            "description": "A path on the target, or a full URL on an allowed host"
+                                          },
+                                          "method": {
+                                            "default": "GET",
+                                            "type": "string",
+                                            "enum": [
+                                              "GET",
+                                              "POST",
+                                              "PUT",
+                                              "PATCH",
+                                              "DELETE",
+                                              "HEAD"
+                                            ]
+                                          },
+                                          "token": {
+                                            "description": "The token, by reference (vault:<item>/<field>, env:<NAME>, keychain:<service>), sent as `Authorization: Bearer <token>`",
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "tokenHeader": {
+                                            "description": "Send the token, as it is, in this header instead",
+                                            "type": "string"
+                                          },
+                                          "headers": {
+                                            "description": "Values may be references, resolved when the call is made",
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "body": {
+                                            "description": "Sent as JSON"
+                                          },
+                                          "status": {
+                                            "description": "The status, or statuses, to accept. Default: any 2xx",
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                }
+                                              }
+                                            ]
+                                          },
+                                          "json": {
+                                            "description": "JSON paths in the answer, and what each must be: { \"$.items[0].state\": \"ready\", \"$.items.length\": 2, \"$.id\": { exists: true } }",
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "boolean"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "matches": {
+                                                      "type": "string",
+                                                      "description": "A regular expression the value (as text) matches"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "matches"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "exists": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "exists"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "url"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      "within": {
+                                        "description": "Poll until true, for at most this long (30s, 2m). Default: check once",
+                                        "type": "string",
+                                        "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                                      }
+                                    },
+                                    "required": [
+                                      "api"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            ]
                           }
                         },
                         "budget": {
@@ -184,6 +413,133 @@
                   },
                   "required": [
                     "manual"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "api": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "A path on the target, or a full URL on an allowed host"
+                        },
+                        "method": {
+                          "default": "GET",
+                          "type": "string",
+                          "enum": [
+                            "GET",
+                            "POST",
+                            "PUT",
+                            "PATCH",
+                            "DELETE",
+                            "HEAD"
+                          ]
+                        },
+                        "token": {
+                          "description": "The token, by reference (vault:<item>/<field>, env:<NAME>, keychain:<service>), sent as `Authorization: Bearer <token>`",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "tokenHeader": {
+                          "description": "Send the token, as it is, in this header instead",
+                          "type": "string"
+                        },
+                        "headers": {
+                          "description": "Values may be references, resolved when the call is made",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "body": {
+                          "description": "Sent as JSON"
+                        },
+                        "status": {
+                          "description": "The status, or statuses, to accept. Default: any 2xx",
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            }
+                          ]
+                        },
+                        "json": {
+                          "description": "JSON paths in the answer, and what each must be: { \"$.items[0].state\": \"ready\", \"$.items.length\": 2, \"$.id\": { exists: true } }",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "matches": {
+                                    "type": "string",
+                                    "description": "A regular expression the value (as text) matches"
+                                  }
+                                },
+                                "required": [
+                                  "matches"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "exists": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "exists"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "within": {
+                          "description": "Poll until true, for at most this long (30s, 2m). Default: check once",
+                          "type": "string",
+                          "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ],
+                      "additionalProperties": false,
+                      "description": "An HTTP call the runner makes and checks: for what isn't on a page, like a record another system created"
+                    }
+                  },
+                  "required": [
+                    "api"
                   ]
                 }
               ]

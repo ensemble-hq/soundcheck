@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { needs, probe, setupDoc } from "./check.js";
 import { makeContext } from "./context.js";
+import type { StepKind } from "./contract.js";
 import { load, type Project } from "./load.js";
 import { kindOf, run, selectAreas, mark } from "./run.js";
 import { setup } from "./setup.js";
@@ -26,7 +27,7 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
       Sign accounts in to the app and their integrations and save the sessions.
       --human opens a visible browser for sign-ins a person must do.
   soundcheck run [dir] [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
-                 [--only <spec,explore,script,manual>] [--ask] [--force]
+                 [--only <spec,explore,script,manual,api>] [--ask] [--force]
       Run it. Evidence and SUMMARY.md go in <dir>/.soundcheck/runs/<run>.
 
 dir defaults to the current directory. https://github.com/ensemble-hq/soundcheck`;
@@ -89,7 +90,7 @@ async function main() {
           console.log(`  ${j.id}${j.as ? ` (as ${j.as})` : ""}${j.onDemand ? " [on demand: --journey " + j.id + "]" : ""}${j.title ? `: ${j.title}` : ""}`);
           j.steps.forEach((s, i) => {
             const k = kindOf(s);
-            const what = "spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : `${s.manual.checklist.length} checks for ${s.manual.who}`;
+            const what = "spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : "api" in s ? `${s.api.method} ${s.api.url}` : `${s.manual.checklist.length} checks for ${s.manual.who}`;
             console.log(`    ${i + 1}. ${k}: ${what.split("\n")[0].slice(0, 100)}`);
           });
         }
@@ -106,7 +107,7 @@ async function main() {
     }
     case "run": {
       const p = loadOrExit(rest[0] ?? ".");
-      const kinds = list(flags.only) as ("spec" | "explore" | "script" | "manual")[] | undefined;
+      const kinds = list(flags.only) as StepKind[] | undefined;
       const r = await run(p, { target: str("target"), wave: str("wave"), areas: list(flags.area), journeys: list(flags.journey), kinds, ask: flags.ask === true, force: flags.force === true });
       const by = (s: string) => r.records.filter((x) => x.status === s).length;
       console.log(`\n${mark("passed")} ${by("passed")}  ${mark("failed")} ${by("failed")}  ${mark("blocked")} ${by("blocked")}  ${mark("waiting")} ${by("waiting")}  ${mark("skipped")} ${by("skipped")}${r.paused ? `\nPaused: ${r.paused}` : ""}`);

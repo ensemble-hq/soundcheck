@@ -10,5 +10,6 @@ export { fileFinding, readFindings, type Finding, type Filed, type Severity } fr
 export { run, selectAreas, kindOf, type RunOptions, type StepRecord } from "./run.js";
 export { setup } from "./setup.js";
 export { needs, probe, setupDoc } from "./check.js";
+export { runCheck, describeCheck, jsonPath, type CheckEnv } from "./checks.js";
 export { modelFor, useModel } from "./models/index.js";
 export type { ModelPlugin, Conversation, ToolDef, ToolCall, ToolResult, Turn } from "./models/types.js";

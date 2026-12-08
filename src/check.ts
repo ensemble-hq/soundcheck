@@ -67,6 +67,14 @@ export function needs(p: Project): Need[] {
     const ref = model.apiKey ?? (model.provider === "anthropic" ? "env:ANTHROPIC_API_KEY" : "env:OPENAI_API_KEY");
     out.push({ what: `Model "${key}" (${model.provider} ${model.model}): API key ${ref}`, probe: { ref } });
   }
+  const apiTokens = new Set<string>();
+  for (const a of p.areas)
+    for (const j of a.journeys)
+      for (const st of j.steps) {
+        if ("api" in st && st.api.token) apiTokens.add(st.api.token);
+        if ("explore" in st) for (const x of st.explore.expect) if (typeof x !== "string" && "api" in x && x.api.token) apiTokens.add(x.api.token);
+      }
+  for (const ref of apiTokens) out.push({ what: `API token for checks: ${ref}`, probe: { ref } });
   if (m.findings.kind === "github-issues")
     out.push({ what: `Findings go to ${m.findings.repo} issues with label "${m.findings.label}": a token that can open issues there (${m.findings.token ?? "GITHUB_TOKEN or gh"})`, probe: m.findings.token ? { ref: m.findings.token } : undefined });
   return out;

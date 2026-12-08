@@ -5,11 +5,12 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { Area, Journey, Step } from "./contract.js";
+import type { Area, Journey, Step, StepKind } from "./contract.js";
 import { makeContext, type RunContext } from "./context.js";
 import { readFindings } from "./findings.js";
 import type { Project } from "./load.js";
 import { runExplore } from "./runners/explore.js";
+import { runApi } from "./runners/api.js";
 import { runManual } from "./runners/manual.js";
 import { runScript } from "./runners/script.js";
 import { runSpec } from "./runners/spec.js";
@@ -22,7 +23,7 @@ export interface RunOptions {
   areas?: string[];
   journeys?: string[];
   /** Step kinds to run; others are skipped. Default: all. */
-  kinds?: Array<"spec" | "explore" | "script" | "manual">;
+  kinds?: StepKind[];
   ask?: boolean;
   force?: boolean;
   log?: (line: string) => void;
@@ -36,8 +37,8 @@ export interface StepRecord extends StepResult {
   account?: string;
 }
 
-export const kindOf = (s: Step): "spec" | "explore" | "script" | "manual" =>
-  "spec" in s ? "spec" : "explore" in s ? "explore" : "script" in s ? "script" : "manual";
+export const kindOf = (s: Step): StepKind =>
+  "spec" in s ? "spec" : "explore" in s ? "explore" : "script" in s ? "script" : "api" in s ? "api" : "manual";
 
 /** The areas a run covers, in order. Throws when a wave is not due yet, unless forced. */
 export function selectAreas(p: Project, o: Pick<RunOptions, "wave" | "areas" | "force">): Area[] {
@@ -119,6 +120,7 @@ function runStep(sc: StepContext, step: Step, journey: Journey, o: RunOptions): 
   if ("spec" in step) return runSpec(sc, step);
   if ("explore" in step) return runExplore(sc, step.explore);
   if ("script" in step) return runScript(sc, step);
+  if ("api" in step) return runApi(sc, step);
   void journey;
   return runManual(sc, step, o.ask ?? false);
 }
