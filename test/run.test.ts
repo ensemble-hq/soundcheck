@@ -10,6 +10,7 @@ import { load } from "../src/load.js";
 import { useModel } from "../src/models/index.js";
 import type { ToolResult, Turn } from "../src/models/types.js";
 import { run } from "../src/run.js";
+import { refOf } from "./helpers.js";
 
 const PAGE = `<!doctype html><title>Notes</title>
 <label>Name <input id=name></label><button id=save onclick="document.getElementById('out').textContent='Saved: '+document.getElementById('name').value">Save</button>
@@ -46,10 +47,7 @@ test("a run", async () => {
   useModel(() => ({
     start: () => {
       let n = 0;
-      const ref = (results: ToolResult[] | undefined, name: string) => {
-        const m = (results?.[0]?.text ?? "").match(new RegExp(`\\[(\\d+)\\] [^\\n]*"${name}`));
-        return Number(m?.[1]);
-      };
+      const ref = (results: ToolResult[] | undefined, name: string) => refOf(results, new RegExp(`"${name}"`));
       const t = (calls: Turn["calls"], text = ""): Turn => ({ text, calls, stop: calls.length ? "tools" : "done", usage: { inputTokens: 100, outputTokens: 10 } });
       return {
         label: "fake",
@@ -64,7 +62,7 @@ test("a run", async () => {
             case 2: return t([{ id: "4", name: "read_page", input: {} }]);
             case 3:
               assert.match(results![0].text, /Saved: hello/);
-              return t([{ id: "5", name: "navigate", input: { url: "https://evil.example/" } }, { id: "6", name: "type_secret", input: { ref: 0, secret: "password" } }]);
+              return t([{ id: "5", name: "navigate", input: { url: "https://evil.example/" } }, { id: "6", name: "type_secret", input: { ref: "e1", secret: "password" } }]);
             case 4: return t([{ id: "7", name: "report_finding", input: { title: "Nothing confirms the save", severity: "minor", what: "No toast after Save." } }]);
             default: return t([{ id: "8", name: "finish", input: { outcome: "passed", summary: "Saved hello.", expectations: [{ n: 1, result: "met", evidence: "Saved: hello" }] } }]);
           }

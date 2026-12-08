@@ -658,6 +658,13 @@
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
         },
+        "pageChars": {
+          "default": 24000,
+          "description": "The most characters of a page's accessibility tree an explore agent gets from one read_page; a larger page comes in parts, and the agent is told what was cut",
+          "type": "integer",
+          "minimum": 2000,
+          "maximum": 9007199254740991
+        },
         "stopAt": {
           "default": 0.8,
           "description": "Pause the run at this share of a budget",

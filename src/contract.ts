@@ -104,6 +104,7 @@ export const Budgets = z.object({
   modelTokens: z.number().int().positive().optional(),
   exploreMinutes: z.number().positive().default(15),
   exploreActions: z.number().int().positive().default(120),
+  pageChars: z.number().int().min(2000).default(24000).describe("The most characters of a page's accessibility tree an explore agent gets from one read_page; a larger page comes in parts, and the agent is told what was cut"),
   stopAt: z.number().min(0).max(1).default(0.8).describe("Pause the run at this share of a budget"),
 });
 
