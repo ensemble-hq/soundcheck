@@ -12,28 +12,40 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { openSession, allowedHosts } from "../browser.js";
+import { PageCondition, checkPage, describe as describeCondition, poll } from "../conditions.js";
 import type { ExploreStep } from "../contract.js";
 import { tagged } from "../context.js";
 import { fileFinding } from "../findings.js";
 import { credentialsItem, emailOf } from "../load.js";
 import { modelFor } from "../models/index.js";
+import { fit, passwordValues, scrub, snapshot, subtree } from "../pageview.js";
 import type { ToolDef, ToolResult } from "../models/types.js";
 import { redact, type Secret } from "../secrets.js";
 import type { StepContext, StepResult } from "./types.js";
 
 type Explore = z.infer<typeof ExploreStep>["explore"];
 
-const Ref = z.number().int().nonnegative().describe("An element's number from the last read_page");
+const Ref = z.string().regex(/^[a-z0-9]+$/i, "a ref like e12 or f1e3").describe("An element's ref from the last read_page, like e12, or f1e3 for one inside a frame");
 const tools = {
   navigate: { d: "Open a URL: a path on the app, or a full URL on an allowed host.", s: z.object({ url: z.string() }) },
-  read_page: { d: "The page's URL, title, visible text and numbered interactive elements. Call it after anything changes the page.", s: z.object({}) },
+  read_page: {
+    d: "The page's URL, title and accessibility tree, frames included, with a ref for each element. Call it after anything changes the page. A large page comes in parts; the result says what was cut.",
+    s: z.object({
+      part: z.number().int().positive().optional().describe("Which part of a large page, from 1"),
+      within: Ref.optional().describe("Only this element and everything in it"),
+    }),
+  },
   click: { d: "Click an element from the last read_page.", s: z.object({ ref: Ref }) },
   type: { d: "Type text into an element (replacing what is there). Never for passwords or codes: use type_secret.", s: z.object({ ref: Ref, text: z.string(), submit: z.boolean().default(false) }) },
   type_secret: { d: "Type a secret, by name, into an element. You never see the value.", s: z.object({ ref: Ref, secret: z.string(), submit: z.boolean().default(false) }) },
   select: { d: "Choose an option in a <select> by its label.", s: z.object({ ref: Ref, label: z.string() }) },
   press: { d: "Press a key, such as Enter, Escape or Tab.", s: z.object({ key: z.string() }) },
   screenshot: { d: "Look at the page as an image.", s: z.object({}) },
-  wait: { d: "Wait, in seconds (at most 30), for something slow to finish.", s: z.object({ seconds: z.number().min(0).max(30) }) },
+  wait: { d: "Wait, in seconds (at most 30). For anything longer, or anything you can see arrive, use wait_until.", s: z.object({ seconds: z.number().min(0).max(30) }) },
+  wait_until: {
+    d: "Wait until something is true of the page: text appears, text goes away, or the URL matches. The runner checks every second until it is true or the timeout is up. It does not count against your actions; it does use the step's time.",
+    s: z.object({ condition: PageCondition, timeout: z.number().positive().max(3600).describe("Seconds to wait at most") }),
+  },
   read_email: { d: "Emails to this account since the step started, newest first: subject, sender, text and links.", s: z.object({ subject: z.string().optional().describe("Only subjects containing this, case ignored") }) },
   report_finding: {
     d: "Report something wrong: a bug, a broken promise in the UI, an error, or an expectation not met. One finding per problem.",
@@ -113,29 +125,6 @@ const toolDefs: ToolDef[] = Object.entries(tools).map(([name, t]) => ({
   inputSchema: z.toJSONSchema(t.s, { io: "input" }) as Record<string, unknown>,
 }));
 
-/** Tags interactive elements with data-sc-ref and returns a text view of the page. Runs in the page. */
-const SNAPSHOT = `(() => {
-  const sel = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=option],[contenteditable=true]';
-  const out = [];
-  let n = 0;
-  document.querySelectorAll('[data-sc-ref]').forEach((e) => e.removeAttribute('data-sc-ref'));
-  for (const el of document.querySelectorAll(sel)) {
-    const r = el.getBoundingClientRect();
-    const st = getComputedStyle(el);
-    if (r.width === 0 || r.height === 0 || st.visibility === 'hidden' || st.display === 'none') continue;
-    if (n >= 200) break;
-    el.setAttribute('data-sc-ref', String(n));
-    const role = el.getAttribute('role') || el.tagName.toLowerCase() + (el.type ? ':' + el.type : '');
-    const name = (el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.innerText || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
-    const val = 'value' in el && el.type !== 'password' && el.value ? ' = "' + String(el.value).slice(0, 60) + '"' : '';
-    const state = (el.disabled ? ' (disabled)' : '') + (el.checked ? ' (checked)' : '') + (el.getAttribute('aria-expanded') === 'true' ? ' (expanded)' : '');
-    out.push('[' + n + '] ' + role + ' "' + name + '"' + val + state);
-    n++;
-  }
-  const text = (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').slice(0, 6000);
-  return { title: document.title, elements: out.join('\\n'), text };
-})()`;
-
 /** The secrets this account may type, by name. Values are read only when typed. */
 function secretsFor(sc: StepContext): Map<string, () => Secret | Promise<Secret>> {
   const { ctx, account } = sc;
@@ -188,7 +177,8 @@ function systemPrompt(sc: StepContext, e: Explore, secretNames: string[]): strin
     `- Never type a password, code or key with type; use type_secret. If a page asks for a secret you don't have, finish as blocked.`,
     `- A human step (a phone, a CAPTCHA, a push approval) means finish as blocked, saying which.`,
     `- When something is wrong, call report_finding with what you saw, then carry on if you can. An unmet expectation is a finding too.`,
-    `- Read the page (read_page) before acting on it and after it changes. Element numbers change on each read.`,
+    `- Read the page (read_page) before acting on it and after it changes. It shows the accessibility tree of the page and of every frame in it; act on an element by its ref (e12, or f1e3 inside a frame). Refs from an older read may no longer work.`,
+    `- To wait for something slow (a build, a page that updates on its own), use wait_until with what you expect to see; it doesn't use up your actions. Use wait only for short pauses.`,
     `- End with finish. Be exact in it: a summary of what you did and saw, not what you hoped to see. The step passes only if every expectation is met; an expectation you could not check is unchecked, never met.`,
   ]
     .filter(Boolean)
@@ -238,6 +228,11 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
   let findings = 0;
   let actions = 0;
   let snapshotTaken = false;
+  const pageChars = ctx.project.master.budgets.pageChars;
+  /** Every secret value typed in this step, and the passwords last seen on the page: never sent to the model. */
+  const typed = new Set<string>();
+  let passwords: string[] = [];
+  const hide = (t: string) => redact(scrub(t, [...typed, ...passwords]));
 
   const shoot = async (label: string) => {
     const f = path.join(sc.dir, `${String(actions).padStart(3, "0")}-${label}.png`);
@@ -245,9 +240,11 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
     evidence.push(f);
     return f;
   };
-  const el = (ref: number) => {
+  const el = async (ref: string) => {
     if (!snapshotTaken) throw new Error("call read_page first");
-    return page.locator(`[data-sc-ref="${ref}"]`).first();
+    const loc = page.locator(`aria-ref=${ref}`);
+    if ((await loc.count().catch(() => 0)) === 0) throw new Error(`no element ${ref} on the page now: call read_page again`);
+    return loc;
   };
   const afterAction = async () => {
     await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => {});
@@ -266,29 +263,42 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
         return { text: `now at ${page.url()}` };
       }
       case "read_page": {
-        const s = (await page.evaluate(SNAPSHOT)) as { title: string; elements: string; text: string };
+        const full = await snapshot(page);
+        passwords = await passwordValues(page);
         snapshotTaken = true;
-        return { text: `URL: ${page.url()}\nTitle: ${s.title}\n\nElements:\n${s.elements || "(none)"}\n\n<page>\n${s.text}\n</page>` };
+        let body = full;
+        if (input.within) {
+          const sub = subtree(full, input.within);
+          if (sub === null) return { text: `no element ${input.within} on the page now`, isError: true };
+          body = sub;
+        }
+        const v = fit(body, pageChars, input.part ?? 1);
+        return { text: `URL: ${page.url()}\nTitle: ${await page.title()}${input.within ? `\nOnly: ${input.within}` : ""}\n\n<page>\n${v.text}\n</page>${v.note ? `\n${v.note}` : ""}` };
       }
       case "click":
-        await el(input.ref).click({ timeout: 10_000 });
+        await (await el(input.ref)).click({ timeout: 10_000 });
         await afterAction();
         return { text: `clicked; now at ${page.url()}` };
-      case "type":
-        await el(input.ref).fill(input.text, { timeout: 10_000 });
-        if (input.submit) await el(input.ref).press("Enter");
+      case "type": {
+        const t = await el(input.ref);
+        await t.fill(input.text, { timeout: 10_000 });
+        if (input.submit) await t.press("Enter");
         await afterAction();
         return { text: "typed" };
+      }
       case "type_secret": {
         const get = secrets.get(input.secret);
         if (!get) return { text: `no secret "${input.secret}". You have: ${[...secrets.keys()].join(", ") || "none"}`, isError: true };
-        await el(input.ref).fill((await get()).reveal(), { timeout: 10_000 });
-        if (input.submit) await el(input.ref).press("Enter");
+        const t = await el(input.ref);
+        const value = (await get()).reveal();
+        typed.add(value);
+        await t.fill(value, { timeout: 10_000 });
+        if (input.submit) await t.press("Enter");
         await afterAction();
         return { text: `typed ${input.secret}` };
       }
       case "select":
-        await el(input.ref).selectOption({ label: input.label }, { timeout: 10_000 });
+        await (await el(input.ref)).selectOption({ label: input.label }, { timeout: 10_000 });
         await afterAction();
         return { text: "selected" };
       case "press":
@@ -303,6 +313,16 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
       case "wait":
         await page.waitForTimeout(input.seconds * 1000);
         return { text: "waited" };
+      case "wait_until": {
+        const c = input.condition as PageCondition;
+        const left = deadline - Date.now();
+        if (left <= 0) return { text: "no time left in the step", isError: true };
+        const ms = Math.min(input.timeout * 1000, left);
+        const r = await poll(() => checkPage(page, c), ms);
+        const secs = Math.round(r.ms / 1000);
+        if (r.ok) return { text: `true after ${secs} s: ${r.saw}` };
+        return { text: `not true after ${secs} s${ms < input.timeout * 1000 ? " (the step's time is nearly up)" : ""}: waited for ${describeCondition(c)}, but ${r.saw}` };
+      }
       case "read_email": {
         if (!ctx.inbox || !account) return { text: "this project has no inbox", isError: true };
         const list = (await ctx.inbox.list(emailOf(ctx.project, account), started - 5_000))
@@ -380,13 +400,13 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
           results.push({ id: c.id, text: `invalid input: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`, isError: true });
           continue;
         }
-        actions++;
+        if (c.name !== "wait_until") actions++;
         try {
           const r = await call(c.name as ToolName, parsed.data);
           if ("finish" in r) return end(r.finish);
-          results.push({ id: c.id, ...r, text: redact(r.text) });
+          results.push({ id: c.id, ...r, text: hide(r.text) });
         } catch (err) {
-          results.push({ id: c.id, text: redact((err as Error).message.split("\n")[0]), isError: true });
+          results.push({ id: c.id, text: hide((err as Error).message.split("\n")[0]), isError: true });
         }
       }
       const why = budgetSpent();
