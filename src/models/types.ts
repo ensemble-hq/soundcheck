@@ -40,8 +40,11 @@ export interface Turn {
 }
 
 export interface Conversation {
-  /** Sends the first user message, or the results of the last turn's tool calls (with optional text). */
-  send(input: { text?: string; results?: ToolResult[] }): Promise<Turn>;
+  /**
+   * Sends the first user message, or the results of the last turn's tool calls (with optional
+   * text). `images` (base64 PNGs) go with the text, after it.
+   */
+  send(input: { text?: string; results?: ToolResult[]; images?: string[] }): Promise<Turn>;
   readonly label: string;
 }
 

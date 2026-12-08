@@ -24,10 +24,11 @@ export function anthropicModel(cfg: Model, vault: Vault): ModelPlugin {
       const apiTools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema }));
       return {
         label: `anthropic/${cfg.model}`,
-        async send({ text, results }): Promise<Turn> {
+        async send({ text, results, images }): Promise<Turn> {
           const content: Block[] = [];
           for (const r of results ?? []) content.push(toolResult(r));
           if (text) content.push({ type: "text", text });
+          for (const data of images ?? []) content.push({ type: "image", source: { type: "base64", media_type: "image/png", data } });
           messages.push({ role: "user", content });
           const res = await client.beta.messages.create({
             model: cfg.model,

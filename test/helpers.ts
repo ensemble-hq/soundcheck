@@ -58,18 +58,36 @@ export function refOf(results: ToolResult[] | undefined, re: RegExp): string {
  * returns the calls to make. After the last entry, it repeats the last one. `seen` collects every
  * conversation's system prompt and the text of every result.
  */
-export function scripted(script: Array<(results: ToolResult[] | undefined, text: string | undefined) => Turn | Turn["calls"]>) {
-  const seen = { system: [] as string[], results: [] as ToolResult[], texts: [] as string[] };
-  const factory = (): ModelPlugin => ({
+type Script = Array<(results: ToolResult[] | undefined, text: string | undefined) => Turn | Turn["calls"]>;
+
+/** How many expectations a judge message lists. */
+export const judgedCount = (text: string) => (text.split("## Expectations to judge")[1]?.split("## Evidence")[0].match(/^\d+\. /gm) ?? []).length;
+
+/** A judge that finds every expectation met. */
+export const approvingJudge: Script = [(_r, text) => [call("verdict", { expectations: Array.from({ length: judgedCount(text ?? "") }, (_, i) => ({ n: i + 1, verdict: "met", reason: "shown" })) })]];
+
+/**
+ * A model that plays `script`, one entry per turn: each gets the results the runner sent and
+ * returns the calls to make. After the last entry, it repeats the last one. A judge conversation
+ * (recognised by its system prompt) plays `o.judge` instead, by default one that finds everything
+ * met. `seen` collects every system prompt, the text of every result, every text sent, and what
+ * the judge was sent (text and image count).
+ */
+export function scripted(script: Script, o: { judge?: Script } = {}) {
+  const seen = { system: [] as string[], results: [] as ToolResult[], texts: [] as string[], judge: [] as Array<{ text: string; images: number; model: string }> };
+  const factory = (cfg?: { model: string }): ModelPlugin => ({
     start: ({ system }) => {
       seen.system.push(system);
+      const isJudge = /independent judge/.test(system);
+      const play = isJudge ? (o.judge ?? approvingJudge) : script;
       let n = 0;
       return {
-        label: "fake/model",
-        async send({ text, results }) {
+        label: isJudge ? "fake/judge" : "fake/model",
+        async send({ text, results, images }) {
+          if (isJudge) seen.judge.push({ text: text ?? "", images: images?.length ?? 0, model: cfg?.model ?? "" });
           seen.results.push(...(results ?? []));
           if (text) seen.texts.push(text);
-          const f = script[Math.min(n++, script.length - 1)];
+          const f = play[Math.min(n++, play.length - 1)];
           const out = f(results, text);
           return Array.isArray(out) ? turn(out) : out;
         },

@@ -338,6 +338,27 @@
                           "description": "A key of `models`",
                           "type": "string",
                           "pattern": "^[a-z0-9][a-z0-9-]*$"
+                        },
+                        "judge": {
+                          "description": "This step's judge: `false` for none, or another model. Default: the master file's `judge`",
+                          "anyOf": [
+                            {
+                              "type": "boolean",
+                              "const": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "type": "string",
+                                  "pattern": "^[a-z0-9][a-z0-9-]*$"
+                                }
+                              },
+                              "required": [
+                                "model"
+                              ]
+                            }
+                          ]
                         }
                       },
                       "required": [

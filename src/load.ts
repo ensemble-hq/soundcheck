@@ -84,6 +84,7 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
     if (integ.kind === "github" && !m.vault) problems.push({ file: masterFile, where: `integrations.${iid}`, message: "github signs in with a password and TOTP from the vault: add `vault`" });
   }
   for (const w of m.waves) for (const a of w.areas) need(areaFiles.has(a), masterFile, `waves.${w.id}`, `no area "${a}"`);
+  if (m.judge && m.judge.model) need(!!m.models[m.judge.model], masterFile, "judge.model", `no model "${m.judge.model}" in \`models\``);
 
   for (const a of areas) {
     const f = areaFiles.get(a.id)!;
@@ -99,6 +100,7 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
       j.steps.forEach((s, si) => {
         if ("spec" in s) need(fs.existsSync(path.resolve(dir, s.spec)), f, `${at}.steps.${si}.spec`, `no file ${s.spec}`);
         if ("explore" in s) need(!!m.models[s.explore.model], f, `${at}.steps.${si}.explore.model`, `no model "${s.explore.model}" in \`models\``);
+        if ("explore" in s && s.explore.judge) need(!!m.models[s.explore.judge.model], f, `${at}.steps.${si}.explore.judge.model`, `no model "${s.explore.judge.model}" in \`models\``);
         const checks: Array<[string, TypedCheck]> =
           "explore" in s
             ? s.explore.expect.flatMap((x, xi) => (typeof x === "string" ? [] : [[`${at}.steps.${si}.explore.expect.${xi}`, x] as [string, TypedCheck]]))

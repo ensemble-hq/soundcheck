@@ -26,18 +26,19 @@ export async function openaiCompatibleModel(cfg: Model, vault: Vault): Promise<M
       const apiTools = tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
       return {
         label: `openai-compatible/${cfg.model}`,
-        async send({ text, results }): Promise<Turn> {
+        async send({ text, results, images: extra }): Promise<Turn> {
           const images: string[] = [];
           for (const r of results ?? []) {
             messages.push({ role: "tool", tool_call_id: r.id, content: (r.isError ? "ERROR: " : "") + (r.text || "ok") });
             if (r.imagePng) images.push(r.imagePng);
           }
           // Tool messages can't carry images in this API: they follow as one user message.
+          images.push(...(extra ?? []));
           if (text || images.length) {
             messages.push({
               role: "user",
               content: [
-                ...(text ? [{ type: "text", text }] : [{ type: "text", text: "Screenshot from the last tool call." }]),
+                ...(text ? [{ type: "text", text }] : [{ type: "text", text: "Screenshots from the last tool calls." }]),
                 ...images.map((b64) => ({ type: "image_url", image_url: { url: `data:image/png;base64,${b64}` } })),
               ],
             });

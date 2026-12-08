@@ -17,6 +17,7 @@ import { PageCondition, checkPage, describe as describeCondition, poll } from ".
 import type { ExploreStep, TypedCheck } from "../contract.js";
 import { tagged } from "../context.js";
 import { fileFinding } from "../findings.js";
+import { judge, judgeText, type JudgeEvidence, type JudgeVerdict } from "../judge.js";
 import { credentialsItem, emailOf } from "../load.js";
 import { modelFor } from "../models/index.js";
 import { fit, passwordValues, scrub, snapshot, subtree } from "../pageview.js";
@@ -87,6 +88,26 @@ export interface ExpectationResult {
   evidence: string;
   /** Who decided: the agent that did the step (its model's label), or "runner" for a typed check. */
   by: string;
+  /** The independent judge's verdict on a prose expectation, when it was judged. */
+  judge?: JudgeVerdict;
+}
+
+type Decision = { status: "passed" | "failed" | "blocked"; summary: string; expectations: ExpectationResult[] };
+
+/**
+ * Applies the judge's verdicts (by prose number) to a decision: a prose expectation the judge
+ * finds unmet is unmet, and fails the step, whatever the agent said.
+ */
+export function applyJudge(d: Decision, verdicts: Map<number, JudgeVerdict>): Decision {
+  let n = 0;
+  const expectations = d.expectations.map((x): ExpectationResult => {
+    if (x.kind !== "prose") return x;
+    const v = verdicts.get(++n);
+    return v ? { ...x, judge: v, result: v.verdict === "unmet" ? "unmet" : x.result } : x;
+  });
+  const unmet = expectations.filter((x) => x.judge?.verdict === "unmet");
+  if (!unmet.length) return { ...d, expectations };
+  return { status: "failed", summary: `${d.summary} The judge found not met: ${unmet.map((x) => `"${x.expect}" (${x.judge!.reason})`).join("; ")}.`, expectations };
 }
 
 /** An explore step's expectations, split: prose for the agent, typed checks for the runner. */
@@ -107,7 +128,7 @@ export function decide(
   prose: string[],
   fin: Finish | null,
   o: { stopped?: string; by: string; typed?: ExpectationResult[] },
-): { status: "passed" | "failed" | "blocked"; summary: string; expectations: ExpectationResult[] } {
+): Decision {
   const reported = new Map<number, Finish["expectations"][number]>();
   for (const x of fin?.expectations ?? []) reported.set(x.n, x);
   const expectations: ExpectationResult[] = prose.map((text, i): ExpectationResult => {
@@ -137,6 +158,12 @@ const toolDefs: ToolDef[] = Object.entries(tools).map(([name, t]) => ({
   description: t.d,
   inputSchema: z.toJSONSchema(t.s, { io: "input" }) as Record<string, unknown>,
 }));
+
+/** The start of a tool result, for the transcript: longer for results that carry what was seen. */
+const excerpt = (tool: string, text: string) => {
+  const max = tool === "read_email" || tool === "wait_until" || tool === "read_page" ? 1500 : 400;
+  return text.length > max ? `${text.slice(0, max)}… [${text.length - max} more characters]` : text;
+};
 
 /** The secrets this account may type, by name. Values are read only when typed. */
 function secretsFor(sc: StepContext): Map<string, () => Secret | Promise<Secret>> {
@@ -238,7 +265,13 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
   const session = await openSession(ctx, account);
   const { page } = session;
   const transcript = fs.createWriteStream(path.join(sc.dir, "transcript.jsonl"));
-  const note = (o: object) => transcript.write(redact(JSON.stringify({ t: Date.now() - started, ...o })) + "\n");
+  /** The transcript, also kept for the judge: every line redacted. */
+  const log: string[] = [];
+  const note = (o: object) => {
+    const line = redact(JSON.stringify({ t: Date.now() - started, ...o }));
+    log.push(line);
+    transcript.write(line + "\n");
+  };
   const evidence: string[] = [];
   let findings = 0;
   let actions = 0;
@@ -383,8 +416,55 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
     }
     return out;
   };
+  const judgeCfg = ctx.project.master.judge;
+  const judgeModel = e.judge === false || (judgeCfg === false && !e.judge) ? null : (e.judge?.model ?? (judgeCfg ? judgeCfg.model : undefined) ?? e.model);
+  /** What the judge sees: all of it through the same redaction and scrubbing as the agent's view. */
+  const gather = async (d: Decision): Promise<JudgeEvidence> => {
+    await shoot("final");
+    const n = judgeCfg ? judgeCfg.screenshots : 3;
+    const pngs = evidence.filter((f) => f.endsWith(".png") && fs.existsSync(f));
+    const screenshots = (n === 0 ? [] : pngs.slice(-n)).map((f) => fs.readFileSync(f).toString("base64"));
+    let snap: string;
+    try {
+      const full = await snapshot(page);
+      passwords = await passwordValues(page);
+      const v = fit(hide(full), pageChars);
+      snap = v.note ? `${v.text}\n${v.note.replace(/Read another part.*$/, "]")}` : v.text;
+    } catch (err) {
+      snap = `(could not read the page: ${hide((err as Error).message.split("\n")[0])})`;
+    }
+    // The agent's finish call (its own verdicts) is left out, so the judge isn't anchored on it.
+    const lines = log.flatMap((l) => {
+      let o: { calls?: Array<{ name: string }> };
+      try {
+        o = JSON.parse(l);
+      } catch {
+        return /"name":"finish"/.test(l) ? [] : [l];
+      }
+      if (o.calls) o.calls = o.calls.filter((c) => c.name !== "finish");
+      return [JSON.stringify(o)];
+    });
+    let text = hide(lines.join("\n"));
+    const MAX = 40_000;
+    if (text.length > MAX) text = `[the first ${text.length - MAX} characters are cut]\n${text.slice(-MAX)}`;
+    return { goal: e.goal, prose, url: page.url(), snapshot: snap, transcript: text, checks: d.expectations.filter((x) => x.kind !== "prose"), screenshots };
+  };
+  /** Runs the judge on a step that would otherwise pass. */
+  const judged = async (d: Decision): Promise<Decision> => {
+    if (d.status !== "passed" || !judgeModel || !prose.length) return d;
+    const over = sc.spend.over();
+    if (over) return { ...d, status: "blocked", summary: `${d.summary} Not judged: ${over}.` };
+    const ev = await gather(d);
+    const r = await judge(ctx, judgeModel, ev, sc.spend);
+    fs.writeFileSync(
+      path.join(sc.dir, "judge.json"),
+      JSON.stringify({ model: r.label, ...("error" in r ? { error: r.error } : { verdicts: Object.fromEntries(r.verdicts) }), input: judgeText(ev), screenshots: ev.screenshots.length }, null, 2),
+    );
+    if ("error" in r) return { ...d, status: "blocked", summary: `${d.summary} Not judged: ${r.error}.` };
+    return applyJudge(d, r.verdicts);
+  };
   const end = async (fin: Finish | null, stopped?: string): Promise<StepResult> => {
-    const d = decide(prose, fin, { stopped, by: convo.label, typed: await runTyped(fin, stopped) });
+    const d = await judged(decide(prose, fin, { stopped, by: convo.label, typed: await runTyped(fin, stopped) }));
     for (const x of d.expectations.filter((x) => x.result !== "met")) sc.log(`  expectation ${x.result}: ${x.expect}`);
     fs.writeFileSync(path.join(sc.dir, "finish.json"), redact(JSON.stringify({ finish: fin, stopped, status: d.status, expectations: d.expectations }, null, 2)));
     return { status: d.status, summary: d.summary, findings, evidence, expectations: d.expectations };
@@ -423,6 +503,7 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
         continue;
       }
       const results: ToolResult[] = [];
+      const names = new Map(turn.calls.map((c) => [c.id, c.name]));
       for (const c of turn.calls) {
         const def = tools[c.name as ToolName];
         if (!def) {
@@ -443,6 +524,7 @@ export async function runExplore(sc: StepContext, step: Explore): Promise<StepRe
           results.push({ id: c.id, text: hide((err as Error).message.split("\n")[0]), isError: true });
         }
       }
+      note({ results: results.map((r) => ({ name: names.get(r.id), error: r.isError || undefined, text: excerpt(names.get(r.id) ?? "", r.text) })) });
       const why = budgetSpent();
       if (why) return await lastTurn(why, results);
       turn = await convo.send({ results });
