@@ -23,7 +23,7 @@ export async function runScript(sc: StepContext, step: z.infer<typeof ScriptStep
   const log = fs.createWriteStream(logFile);
   let tail = "";
   const { code, timedOut } = await new Promise<{ code: number; timedOut: boolean }>((resolve) => {
-    const child = spawn("sh", ["-c", s.run], { cwd: sc.ctx.project.dir, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("sh", ["-c", s.run], { cwd: sc.ctx.project.dir, env, stdio: [s.interactive ? "inherit" : "ignore", "pipe", "pipe"] });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -31,6 +31,7 @@ export async function runScript(sc: StepContext, step: z.infer<typeof ScriptStep
     }, ms);
     const out = (b: Buffer) => {
       const t = redact(b.toString());
+      if (s.interactive) process.stdout.write(t);
       log.write(t);
       tail = (tail + t).slice(-400);
     };

@@ -86,7 +86,7 @@ async function main() {
       for (const a of selectAreas(p, { wave: str("wave"), areas: list(flags.area), force: true })) {
         console.log(`\n${a.id}: ${a.title}`);
         for (const j of a.journeys) {
-          console.log(`  ${j.id}${j.as ? ` (as ${j.as})` : ""}${j.title ? `: ${j.title}` : ""}`);
+          console.log(`  ${j.id}${j.as ? ` (as ${j.as})` : ""}${j.onDemand ? " [on demand: --journey " + j.id + "]" : ""}${j.title ? `: ${j.title}` : ""}`);
           j.steps.forEach((s, i) => {
             const k = kindOf(s);
             const what = "spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : `${s.manual.checklist.length} checks for ${s.manual.who}`;

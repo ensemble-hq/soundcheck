@@ -36,6 +36,10 @@ export interface SoundcheckRun {
 }
 
 let cached: RunContext | null = null;
+/** The run this spec belongs to (or, outside a run, one loaded from the current directory). */
+export function runContext(): RunContext {
+  return context();
+}
 function context(): RunContext {
   if (cached) return cached;
   const { project, problems } = load(process.env.SOUNDCHECK_PROJECT ?? process.cwd());
