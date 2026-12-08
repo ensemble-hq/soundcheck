@@ -65,9 +65,15 @@ journeys:
           try:
             - Share from the document's menu, then change the role before it's accepted.
           expect:
-            - The invite email arrives and links to the document.
-            - The viewer can read but not edit.
+            - The viewer can read but not edit.     # prose: checked by the agent
+            - { text: Shared with viewer }           # typed: checked by the runner
+            - { email: { to: viewer, subject: shared with you }, within: 2m }
           budget: 15m
+      - api:                                 # an HTTP call the runner checks
+          url: /api/documents?shared=true
+          token: vault:api-owner/token
+          json: { "$.items.length": 1, "$.items[0].role": viewer }
+          within: 30s
       - script: { run: node scripts/check-audit-log.mjs, timeout: 5m }
       - manual: { who: a person with an iPhone, checklist: [The share email reads well in Apple Mail] }
 ```
@@ -78,6 +84,7 @@ Choosing a step kind:
 | --- | --- |
 | `spec` | The path is stable and you can name every selector: sign-in, the core happy path, regressions. Cheap and repeatable. |
 | `explore` | The path is worth trying the way a person would, including the awkward variations (back button, a second tab, changing your mind). Costs model time. |
+| `api` | A fact another system, or the app's own API, can confirm: a record created, a webhook's effect. One HTTP call, checked by the runner (below). |
 | `script` | It isn't a browser: load, an API sweep, a CLI, a restart drill. Exit 0 passes, 3 is blocked, anything else fails. |
 | `manual` | Only a person can: a phone, a voice, a hardware key, an app store, a judgment of taste. |
 
@@ -86,8 +93,26 @@ Writing a good explore step:
 - **One goal, one sentence**, with the concrete thing to make or change. The agent does that and nothing else.
 - **`try`** lists the variations to attempt, in order. Without it the agent takes the plain path.
 - **`expect`** lists what must be true at the end, each checkable on the page or in the inbox. The step passes only if every one is met: one that is unmet, or that the agent could not check, fails the step. A step that runs out of its time, action or spend budget never passes; it is blocked (or failed, if something was unmet).
+- **Prefer a typed check** wherever the expectation can be stated exactly (below): the runner verifies it, so it doesn't rest on the agent's word.
 - Name things by what the person sees (button labels, page titles), not by CSS.
 - Anything destructive (deleting, inviting, paying) only when the goal says so. Payments only with a `stripe-test` integration.
+
+## Typed checks
+
+An `expect` item is either prose, which the agent checks, or a typed check, which the runner makes itself on the page the agent leaves, once the agent finishes (passed or failed; a blocked step leaves them unchecked). The agent is told about typed checks but doesn't report them.
+
+| Check | Passes when |
+| --- | --- |
+| `{ text: Saved }` | Visible text containing it is on the page, in any frame or shadow root (case ignored). |
+| `{ role: button, name: Publish }` | An element with that ARIA role (and accessible name, part of it is enough) is visible. |
+| `{ url: "/documents/\\w+$" }` | The page's URL matches the regular expression. |
+| `{ email: { to: viewer, subject: invited, body: accept } }` | An email reached the address (an account id, an address, or by default the journey's account) since the step started, its subject and text matching the regular expressions (case ignored). Needs `inbox`. |
+| `{ api: { url, method, token, tokenHeader, headers, body, status, json } }` | The call answers with `status` (a number or a list; default any 2xx), and each JSON path in `json` matches. |
+
+- **`within: 30s`** (or `2m`) on any check means "eventually": the runner checks until it is true or the time is up. Without it, a check looks once. For `api`, `within` is allowed only with `GET` or `HEAD`, since it repeats the call.
+- **`api` calls**: `url` is a path on the target or a full URL on an allowed host (the same hosts the browser may visit); any other host is refused. `token` is a reference (`vault:`, `env:`, `keychain:`), sent as `Authorization: Bearer <token>`, or as it is in `tokenHeader`. Redirects are not followed. `json` maps a path (`$.a.b`, `$.items[0]`, `$.items[-1]`, `$["odd key"]`, `$.items.length`) to a value it must equal, `{ matches: <regex> }`, or `{ exists: true|false }`.
+- The same `api` call is a step of its own: `- api: { url, ..., within }`. It passes or fails on the check.
+- `soundcheck check` refuses checks that can't work (an email check with no inbox, an unknown account, a bad regular expression, `within` on a POST), and `--setup` lists the API tokens to create.
 
 ## Check it
 

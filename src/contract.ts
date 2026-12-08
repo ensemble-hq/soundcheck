@@ -137,13 +137,64 @@ export const Master = z.object({
   areas: z.union([z.string(), z.array(z.string())]).default("areas/*.yaml"),
 });
 
+/**
+ * Typed checks, verified by the runner rather than a model (src/checks.ts): in an explore step's
+ * `expect` next to prose, and as the `api` step.
+ */
+export const Duration = z.string().regex(/^\d+(\.\d+)?[sm]$/, "seconds or minutes, like 30s or 2m");
+const within = Duration.optional().describe("Poll until true, for at most this long (30s, 2m). Default: check once");
+
+/** How a value in an API answer must look: equal to a plain value, matching a regex, or (not) there. */
+export const JsonMatch = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.object({ matches: z.string().describe("A regular expression the value (as text) matches") }).strict(),
+  z.object({ exists: z.boolean() }).strict(),
+]);
+
+export const ApiCall = z
+  .object({
+    url: z.string().describe("A path on the target, or a full URL on an allowed host"),
+    method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]).default("GET"),
+    token: Ref.optional().describe("The token, by reference (vault:<item>/<field>, env:<NAME>, keychain:<service>), sent as `Authorization: Bearer <token>`"),
+    tokenHeader: z.string().optional().describe("Send the token, as it is, in this header instead"),
+    headers: z.record(z.string(), z.string()).optional().describe("Values may be references, resolved when the call is made"),
+    body: z.unknown().optional().describe("Sent as JSON"),
+    status: z.union([z.number().int(), z.array(z.number().int())]).optional().describe("The status, or statuses, to accept. Default: any 2xx"),
+    json: z.record(z.string(), JsonMatch).optional().describe('JSON paths in the answer, and what each must be: { "$.items[0].state": "ready", "$.items.length": 2, "$.id": { exists: true } }'),
+  })
+  .strict();
+export type ApiCall = z.infer<typeof ApiCall>;
+
+export const EmailCheck = z
+  .object({
+    to: z.string().optional().describe("An account id, or an address at the inbox domain. Default: the journey's account"),
+    subject: z.string().optional().describe("A regular expression the subject matches (case ignored)"),
+    body: z.string().optional().describe("A regular expression the text matches (case ignored)"),
+  })
+  .strict();
+
+export const TypedCheck = z.union([
+  z.object({ text: z.string().min(1).describe("Visible text on the page, in any frame (case ignored, part of a line is enough)"), within }).strict(),
+  z.object({ role: z.string().min(1).describe("An ARIA role, like button, link, heading, dialog"), name: z.string().optional().describe("Its accessible name (part of it is enough)"), within }).strict(),
+  z.object({ url: z.string().min(1).describe("A regular expression the page's URL matches"), within }).strict(),
+  z.object({ email: EmailCheck, within }).strict(),
+  z.object({ api: ApiCall, within }).strict(),
+]);
+export type TypedCheck = z.infer<typeof TypedCheck>;
+
 export const SpecStep = z.object({ spec: z.string(), env: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional() });
 export const ExploreStep = z.object({
   explore: z.object({
     goal: z.string().min(1).describe("One sentence. `${env:NAME}` is filled from the environment (not for secrets), here and in startAt, try and expect"),
     startAt: z.string().optional().describe("A path on the target to open first"),
     try: z.array(z.string()).default([]),
-    expect: z.array(z.string()).default([]),
+    expect: z
+      .array(z.union([z.string(), TypedCheck]))
+      .default([])
+      .describe("What must be true at the end. Prose is checked by the agent (and the judge); typed checks (text, role, url, email, api) by the runner itself"),
     budget: z.string().regex(/^\d+m$/).optional().describe("Minutes, like 20m. Default: budgets.exploreMinutes"),
     model: id.default("explorer").describe("A key of `models`"),
   }),
@@ -157,7 +208,10 @@ export const ScriptStep = z.object({
   }),
 });
 export const ManualStep = z.object({ manual: z.object({ who: z.string().default("a person"), checklist: z.array(z.string()).min(1) }) });
-export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep]);
+export const ApiStep = z.object({
+  api: ApiCall.extend({ within }).describe("An HTTP call the runner makes and checks: for what isn't on a page, like a record another system created"),
+});
+export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep, ApiStep]);
 
 export const Journey = z.object({
   id,
@@ -182,3 +236,4 @@ export type Step = z.infer<typeof Step>;
 export type Model = z.infer<typeof Model>;
 export type Integration = z.infer<typeof Integration>;
 export type SignIn = z.infer<typeof SignIn>;
+export type StepKind = "spec" | "explore" | "script" | "manual" | "api";
