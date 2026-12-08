@@ -85,7 +85,7 @@ Writing a good explore step:
 
 - **One goal, one sentence**, with the concrete thing to make or change. The agent does that and nothing else.
 - **`try`** lists the variations to attempt, in order. Without it the agent takes the plain path.
-- **`expect`** lists what must be true at the end, each checkable on the page or in the inbox. Each unmet one becomes a finding.
+- **`expect`** lists what must be true at the end, each checkable on the page or in the inbox. The step passes only if every one is met: one that is unmet, or that the agent could not check, fails the step. A step that runs out of its time, action or spend budget never passes; it is blocked (or failed, if something was unmet).
 - Name things by what the person sees (button labels, page titles), not by CSS.
 - Anything destructive (deleting, inviting, paying) only when the goal says so. Payments only with a `stripe-test` integration.
 

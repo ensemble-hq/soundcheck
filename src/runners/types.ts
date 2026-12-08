@@ -1,6 +1,7 @@
 import type { Area, Journey } from "../contract.js";
 import type { RunContext } from "../context.js";
 import type { Spend } from "../spend.js";
+import type { ExpectationResult } from "./explore.js";
 
 export interface StepContext {
   ctx: RunContext;
@@ -22,4 +23,6 @@ export interface StepResult {
   ms?: number;
   findings?: number;
   evidence?: string[];
+  /** An explore step's expectations, each with its result and who decided it. */
+  expectations?: ExpectationResult[];
 }
