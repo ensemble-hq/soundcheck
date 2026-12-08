@@ -735,6 +735,36 @@
         }
       }
     },
+    "judge": {
+      "default": {
+        "screenshots": 3
+      },
+      "description": "On by default for every explore step with prose expectations; `false` turns it off",
+      "anyOf": [
+        {
+          "type": "boolean",
+          "const": false,
+          "description": "No judge: prose expectations rest on the agent's word"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "model": {
+              "description": "A key of `models`. Default: the step's own model, in a fresh conversation",
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            },
+            "screenshots": {
+              "default": 3,
+              "description": "How many of the step's last screenshots the judge sees",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            }
+          }
+        }
+      ]
+    },
     "waves": {
       "default": [],
       "type": "array",

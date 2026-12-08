@@ -45,7 +45,9 @@ after(() => {
 test("a run", async () => {
   const seen: string[] = [];
   useModel(() => ({
-    start: () => {
+    start: ({ system }) => {
+      if (/independent judge/.test(system))
+        return { label: "fake-judge", send: async () => ({ text: "", calls: [{ id: "j", name: "verdict", input: { expectations: [{ n: 1, verdict: "met", reason: "The page says Saved: hello" }] } }], stop: "tools", usage: { inputTokens: 100, outputTokens: 10 } }) };
       let n = 0;
       const ref = (results: ToolResult[] | undefined, name: string) => refOf(results, new RegExp(`"${name}"`));
       const t = (calls: Turn["calls"], text = ""): Turn => ({ text, calls, stop: calls.length ? "tools" : "done", usage: { inputTokens: 100, outputTokens: 10 } });
@@ -82,7 +84,8 @@ test("a run", async () => {
   assert.equal(findings[0].journey, "save");
   assert.ok(fs.existsSync(findings[0].evidence[0]));
   const results = JSON.parse(fs.readFileSync(path.join(r.ctx.outDir, "results.json"), "utf8"));
-  assert.equal(results.spend.tokens, 6 * 110 + 0);
+  assert.equal(results.spend.tokens, 7 * 110); // six agent turns and the judge's one
+  assert.equal(results.steps[0].expectations[0].judge.verdict, "met");
   assert.match(fs.readFileSync(path.join(r.ctx.outDir, "SUMMARY.md"), "utf8"), /1 passed|2 passed/);
   assert.match(fs.readFileSync(path.join(r.ctx.outDir, "MANUAL.md"), "utf8"), /Looks right on a phone/);
 });

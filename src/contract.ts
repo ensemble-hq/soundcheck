@@ -113,6 +113,16 @@ export const Findings = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("github-issues"), repo: z.string().regex(/^[^/]+\/[^/]+$/), label: z.string().default("soundcheck"), token: Ref.optional().describe("Default: GITHUB_TOKEN, else the gh CLI") }),
 ]);
 
+export const Judge = z
+  .union([
+    z.literal(false).describe("No judge: prose expectations rest on the agent's word"),
+    z.object({
+      model: id.optional().describe("A key of `models`. Default: the step's own model, in a fresh conversation"),
+      screenshots: z.number().int().min(0).max(10).default(3).describe("How many of the step's last screenshots the judge sees"),
+    }),
+  ])
+  .describe("An independent judge for explore steps' prose expectations: a separate model call that sees only the evidence");
+
 export const Wave = z.object({ id, areas: z.array(id).min(1), notBefore: z.iso.datetime({ offset: true }).optional() });
 
 export const Master = z.object({
@@ -133,6 +143,7 @@ export const Master = z.object({
   budgets: Budgets.prefault({}),
   findings: Findings.default({ kind: "jsonl" }),
   rules: z.object({ retries: z.number().int().min(0).default(0), screenshotEveryAction: z.boolean().default(true) }).prefault({}),
+  judge: Judge.default({ screenshots: 3 }).describe("On by default for every explore step with prose expectations; `false` turns it off"),
   waves: z.array(Wave).default([]),
   areas: z.union([z.string(), z.array(z.string())]).default("areas/*.yaml"),
 });
@@ -197,6 +208,10 @@ export const ExploreStep = z.object({
       .describe("What must be true at the end. Prose is checked by the agent (and the judge); typed checks (text, role, url, email, api) by the runner itself"),
     budget: z.string().regex(/^\d+m$/).optional().describe("Minutes, like 20m. Default: budgets.exploreMinutes"),
     model: id.default("explorer").describe("A key of `models`"),
+    judge: z
+      .union([z.literal(false), z.object({ model: id })])
+      .optional()
+      .describe("This step's judge: `false` for none, or another model. Default: the master file's `judge`"),
   }),
 });
 export const ScriptStep = z.object({

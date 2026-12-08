@@ -32,6 +32,7 @@ integrations:
   github: { kind: github, org: <product>-e2e }
 models:
   explorer: { provider: anthropic, model: claude-opus-5-5, effort: medium }
+judge: { model: explorer }   # optional: the independent judge's model (default: the step's own); `false` turns it off
 budgets: { modelUsd: 50 }
 findings: { kind: github-issues, repo: <org>/<repo>, label: soundcheck }
 waves:                       # optional: which areas run together, and not before when
@@ -93,6 +94,7 @@ Writing a good explore step:
 - **One goal, one sentence**, with the concrete thing to make or change. The agent does that and nothing else.
 - **`try`** lists the variations to attempt, in order. Without it the agent takes the plain path.
 - **`expect`** lists what must be true at the end, each checkable on the page or in the inbox. The step passes only if every one is met: one that is unmet, or that the agent could not check, fails the step. A step that runs out of its time, action or spend budget never passes; it is blocked (or failed, if something was unmet).
+- **Prose expectations are judged twice:** by the agent, and then by an independent judge that sees only the evidence (the final page, screenshots, the transcript, the typed checks). Write each so that the page or an email it read would show it. A step can set `judge: false`, or `judge: { model: <key> }` for another model.
 - **Prefer a typed check** wherever the expectation can be stated exactly (below): the runner verifies it, so it doesn't rest on the agent's word.
 - Name things by what the person sees (button labels, page titles), not by CSS.
 - Anything destructive (deleting, inviting, paying) only when the goal says so. Payments only with a `stripe-test` integration.
