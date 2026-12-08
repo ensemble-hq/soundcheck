@@ -5,7 +5,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { Area, Journey, Step, StepKind } from "./contract.js";
+import type { Area, Journey, Precondition, Step, StepKind } from "./contract.js";
 import { makeContext, type RunContext } from "./context.js";
 import { readFindings } from "./findings.js";
 import type { Project } from "./load.js";
@@ -15,7 +15,9 @@ import { runManual } from "./runners/manual.js";
 import { runScript } from "./runners/script.js";
 import { runSpec } from "./runners/spec.js";
 import type { StepContext, StepResult } from "./runners/types.js";
+import { redact } from "./secrets.js";
 import { Spend } from "./spend.js";
+import { fillStep } from "./steps.js";
 
 export interface RunOptions {
   target?: string;
@@ -30,6 +32,8 @@ export interface RunOptions {
 }
 
 export interface StepRecord extends StepResult {
+  /** The step's id, when it has one. */
+  id?: string;
   area: string;
   journey: string;
   step: number;
@@ -77,10 +81,12 @@ export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: 
       ctxFor.set(ctx.target.key, ctx);
       log(`  ${journey.title ?? journey.id}${journey.as ? ` (as ${journey.as})` : ""}`);
       let stop: string | null = null;
+      /** Outputs of this journey's steps so far, by step id. */
+      const outputs = new Map<string, Record<string, string>>();
       for (let i = 0; i < journey.steps.length; i++) {
         const step = journey.steps[i];
         const kind = kindOf(step);
-        const rec = { area: area.id, journey: journey.id, step: i, kind, account: journey.as };
+        const rec = { ...(step.id ? { id: step.id } : {}), area: area.id, journey: journey.id, step: i, kind, account: journey.as };
         if (stop) {
           records.push({ ...rec, status: "skipped", summary: stop });
           continue;
@@ -100,13 +106,26 @@ export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: 
         const sc: StepContext = { ctx, area, journey, index: i, account: journey.as, dir, spend, log };
         const t0 = Date.now();
         let r: StepResult;
+        let filled: Step | null = null;
         try {
-          r = await runStep(sc, step, journey, o);
+          const f = fillStep(step, outputs);
+          filled = f.step;
+          if (Object.keys(f.used).length) sc.inputs = f.used;
         } catch (e) {
-          r = { status: "failed", summary: `error: ${(e as Error).message.split("\n")[0]}` };
+          r = { status: "blocked", summary: (e as Error).message };
         }
-        r.ms = Date.now() - t0;
-        records.push({ ...rec, ...r });
+        if (filled) {
+          try {
+            r = (await runPreconditions(sc, filled.preconditions ?? [])) ?? (await runStep(sc, filled, journey, o));
+            if (r.status === "passed") r = withOutputs(filled, r);
+          } catch (e) {
+            r = { status: "failed", summary: `error: ${(e as Error).message.split("\n")[0]}` };
+          }
+        }
+        r!.ms = Date.now() - t0;
+        r = r!;
+        if (step.id && r.status === "passed" && r.outputs) outputs.set(step.id, r.outputs);
+        records.push({ ...rec, ...r, ...(r.outputs ? { outputs: Object.fromEntries(Object.entries(r.outputs).map(([k, v]) => [k, redact(v)])) } : {}) });
         log(`    ${mark(r.status)} ${i + 1}. ${kind}: ${r.summary}`);
         if (r.status === "failed" || r.status === "blocked") stop = `after step ${i + 1} ${r.status}`;
       }
@@ -118,11 +137,39 @@ export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: 
 
 function runStep(sc: StepContext, step: Step, journey: Journey, o: RunOptions): Promise<StepResult> {
   if ("spec" in step) return runSpec(sc, step);
-  if ("explore" in step) return runExplore(sc, step.explore);
+  if ("explore" in step) return runExplore(sc, step.explore, step.outputs);
   if ("script" in step) return runScript(sc, step);
   if ("api" in step) return runApi(sc, step);
   void journey;
   return runManual(sc, step, o.ask ?? false);
+}
+
+/**
+ * Runs a step's preconditions in order, each in its own folder. Returns a blocked result for the
+ * first that doesn't pass, or null when all did.
+ */
+async function runPreconditions(sc: StepContext, list: Precondition[]): Promise<StepResult | null> {
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    const sub: StepContext = { ...sc, dir: path.join(sc.dir, `pre-${i + 1}`) };
+    fs.mkdirSync(sub.dir, { recursive: true });
+    const r = "script" in p ? await runScript(sub, { script: p.script }) : await runApi(sub, { api: p.api });
+    if (r.status !== "passed") {
+      const what = "script" in p ? `script ${p.script.run.split("\n")[0].slice(0, 60)}` : `${p.api.method} ${p.api.url}`;
+      return { status: "blocked", summary: `precondition ${i + 1} (${what}) ${r.status}: ${r.summary}`, evidence: r.evidence };
+    }
+  }
+  return null;
+}
+
+/** Keeps a passed step's declared outputs; one that is missing fails the step. */
+function withOutputs(step: Step, r: StepResult): StepResult {
+  const declared = Object.keys(step.outputs ?? {});
+  const got = r.outputs ?? {};
+  const keep = Object.fromEntries(Object.entries(got).filter(([k]) => declared.includes(k) || ("explore" in step && k === "url")));
+  const missing = declared.filter((k) => !(k in got));
+  if (missing.length) return { ...r, status: "failed", summary: `${r.summary} No value for output ${missing.join(", ")}.`, outputs: keep };
+  return { ...r, outputs: keep };
 }
 
 export const mark = (s: StepResult["status"]) => ({ passed: "✓", failed: "✗", blocked: "■", waiting: "…", skipped: "-" })[s];

@@ -8,13 +8,13 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import type { z } from "zod";
-import type { ScriptStep } from "../contract.js";
+import type { Precondition } from "../contract.js";
 import { redact, resolveRef } from "../secrets.js";
+import { readOutputs } from "../steps.js";
 import { soundcheckEnv } from "./spec.js";
 import type { StepContext, StepResult } from "./types.js";
 
-export async function runScript(sc: StepContext, step: z.infer<typeof ScriptStep>): Promise<StepResult> {
+export async function runScript(sc: StepContext, step: { script: Extract<Precondition, { script: unknown }>["script"] }): Promise<StepResult> {
   const s = step.script;
   const ms = Number(s.timeout.slice(0, -1)) * (s.timeout.endsWith("m") ? 60_000 : 1000);
   const extra = Object.fromEntries(Object.entries(s.env ?? {}).map(([k, v]) => [k, resolveRef(v, sc.ctx.vault).reveal()]));
@@ -45,5 +45,5 @@ export async function runScript(sc: StepContext, step: z.infer<typeof ScriptStep
   log.end();
   const last = tail.trim().split("\n").at(-1) ?? "";
   if (timedOut) return { status: "failed", summary: `timed out after ${s.timeout}`, evidence: [logFile] };
-  return { status: code === 0 ? "passed" : code === 3 ? "blocked" : "failed", summary: last || `exit ${code}`, evidence: [logFile] };
+  return { status: code === 0 ? "passed" : code === 3 ? "blocked" : "failed", summary: last || `exit ${code}`, evidence: [logFile], outputs: readOutputs(path.join(sc.dir, "outputs.env")) };
 }
