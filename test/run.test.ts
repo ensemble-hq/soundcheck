@@ -66,7 +66,7 @@ test("a run", async () => {
               assert.match(results![0].text, /Saved: hello/);
               return t([{ id: "5", name: "navigate", input: { url: "https://evil.example/" } }, { id: "6", name: "type_secret", input: { ref: 0, secret: "password" } }]);
             case 4: return t([{ id: "7", name: "report_finding", input: { title: "Nothing confirms the save", severity: "minor", what: "No toast after Save." } }]);
-            default: return t([{ id: "8", name: "finish", input: { outcome: "passed", summary: "Saved hello.", expectations: [{ expect: "The page says Saved hello", met: true, evidence: "Saved: hello" }] } }]);
+            default: return t([{ id: "8", name: "finish", input: { outcome: "passed", summary: "Saved hello.", expectations: [{ n: 1, result: "met", evidence: "Saved: hello" }] } }]);
           }
         },
       };
