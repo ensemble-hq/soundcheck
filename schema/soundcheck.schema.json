@@ -31,6 +31,41 @@
             "items": {
               "type": "string"
             }
+          },
+          "version": {
+            "description": "Which commit the target runs, so a journey whose `covers` files are unchanged at that commit since it passed is not run again. Without it, every journey runs",
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "checkout",
+                "description": "This target runs the repository as it is checked out (a local or CI deployment)"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "A path on the target (or a URL on an allowed host) that answers with the deployed commit"
+                  },
+                  "json": {
+                    "description": "A JSON path to the commit in the answer, like $.commit. Default: the whole answer, as text",
+                    "type": "string"
+                  },
+                  "token": {
+                    "description": "A reference (vault:, env:, keychain:) sent as `Authorization: Bearer <token>`",
+                    "type": "string"
+                  },
+                  "tokenHeader": {
+                    "description": "Send the token, as it is, in this header instead",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
         },
         "required": [
@@ -842,11 +877,17 @@
       "properties": {
         "always": {
           "default": [],
-          "description": "Globs whose change runs every automated task again (lockfiles, shared config)",
+          "description": "Globs whose change runs every automated task and every covered journey again (lockfiles, shared config)",
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "ttl": {
+          "default": "24h",
+          "description": "How long a journey's pass on the live target stands: after this it runs again even if nothing it covers changed",
+          "type": "string",
+          "pattern": "^\\d+[mhd]$"
         }
       }
     },

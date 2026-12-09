@@ -12,9 +12,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { needs, probe, setupDoc } from "./check.js";
 import { makeContext } from "./context.js";
-import { PhaseId, type StepKind } from "./contract.js";
+import { ago, coversOf, deployedVersion, planJourney, type Deployed } from "./changes.js";
+import type { RunContext } from "./context.js";
+import { PhaseId, type Area, type Journey, type StepKind } from "./contract.js";
+import { Vault } from "./secrets.js";
 import { Ledger, ledgerPath } from "./ledger.js";
-import { load, type Project } from "./load.js";
+import { load, targetOf, type Project } from "./load.js";
 import { planAutomated } from "./runners/automated.js";
 import { configuredPhases, kindOf, run, selectAreas, selectPhases, mark } from "./run.js";
 import { setup } from "./setup.js";
@@ -55,6 +58,22 @@ function parse(argv: string[]) {
     } else rest.push(a);
   }
   return { flags, rest };
+}
+
+/** What each target runs, found once, for `list`. */
+const deployedFor = new Map<string, Promise<Deployed>>();
+let listVault: Vault | undefined;
+
+/** For `list`: whether a journey would run, and why, without making a run folder. */
+async function journeyState(p: Project, phase: string, a: Area, j: Journey, target: string | undefined, fresh: boolean): Promise<string> {
+  if (!coversOf(a, j).length) return "";
+  const t = targetOf(p, j.target ?? target);
+  const vault = (listVault ??= new Vault(p.master.vault));
+  const ctx = { project: p, vault, inbox: null, run: "list", stateDir: "", outDir: "", target: t } as RunContext;
+  if (!deployedFor.has(t.key)) deployedFor.set(t.key, deployedVersion(ctx));
+  const plan = planJourney(ctx, phase, a, j, await deployedFor.get(t.key)!, new Ledger(ledgerPath(p.dir)), fresh);
+  if (plan.cached) return `cached: unchanged since run ${plan.cached.run}, ${ago(plan.cached.at)} ago`;
+  return plan.why ? `runs: ${plan.why}` : `runs: no pass on its ${plan.files} covered file${plan.files === 1 ? "" : "s"} as they are now, within ${p.master.changes.ttl}`;
 }
 
 const phasesFlag = (v: string | true | undefined) => {
@@ -116,7 +135,8 @@ async function main() {
         for (const a of selectAreas(p, { wave: o.wave, areas: o.areas, force: true }).filter((x) => x.phase === ph)) {
           console.log(`\n${ph === "security" ? "security " : ""}${a.id}: ${a.title}`);
           for (const j of a.journeys) {
-            console.log(`  ${j.id}${j.as ? ` (as ${j.as})` : ""}${j.onDemand ? " [on demand: --journey " + j.id + "]" : ""}${j.title ? `: ${j.title}` : ""}`);
+            const state = await journeyState(p, ph, a, j, str("target"), flags.fresh === true);
+            console.log(`  ${j.id}${j.as ? ` (as ${j.as})` : ""}${j.onDemand ? " [on demand: --journey " + j.id + "]" : ""}${j.title ? `: ${j.title}` : ""}${state ? ` [${state}]` : ""}`);
             j.steps.forEach((s, i) => {
               const k = kindOf(s);
               const what = "spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : "api" in s ? `${s.api.method} ${s.api.url}` : `${s.manual.checklist.length} checks for ${s.manual.who}`;

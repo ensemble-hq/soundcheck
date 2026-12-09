@@ -111,6 +111,29 @@ journeys:
       - manual: { who: a person with an iPhone, checklist: [The share email reads well in Apple Mail] }
 ```
 
+### What a journey covers
+
+So that a run doesn't test what hasn't changed on the live site, give each area (or journey) the source files it exercises, and give the target a way to say which commit it runs:
+
+```yaml
+# soundcheck.yaml
+targets:
+  production: { url: https://app.example.com, version: { url: /api/version, json: $.commit } }
+  local: { url: http://localhost:3000, version: checkout }   # runs this checkout
+changes: { always: [package-lock.json], ttl: 24h }
+
+# areas/billing.yaml
+id: billing
+covers: ["src/billing/**", "src/components/checkout/**", "!**/*.test.ts"]
+journeys:
+  - id: upgrade
+    covers: ["src/plans/**"]          # added to the area's
+```
+
+- Find what each area exercises from the routes, pages, API handlers and services it reaches. Be generous: a file left out means a change to it won't run the journey again. Shared code everything uses (auth, layout, the API client) belongs in every area that depends on it, or in `changes.always`.
+- `version.url` is an endpoint the app already has (a health or version route, a build header page) that answers the deployed commit; if there is none, leave `version` out and say so to the people who own the app. Without it, every journey runs.
+- A journey that passed stays passed for `changes.ttl` at most: the live site changes in ways the code doesn't (data, third parties, configuration).
+
 Choosing a step kind:
 
 | Use | When |

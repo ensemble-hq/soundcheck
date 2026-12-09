@@ -18,6 +18,8 @@ import { globSync } from "tinyglobby";
 
 export interface LedgerEntry {
   fingerprint: string;
+  /** For a journey: the commit the target ran. */
+  commit?: string;
   status: string;
   run: string;
   at: string;
@@ -73,20 +75,27 @@ export function matchFiles(root: string, globs: string[]): string[] {
   return globSync(include, { cwd: root, ignore, dot: true, onlyFiles: true }).sort();
 }
 
+/** The files `globs` match under `root`, each with a hash of its contents. */
+export function treeFiles(root: string, globs: string[]): Array<[string, string]> {
+  return matchFiles(root, globs).map((f) => [f, crypto.createHash("sha256").update(fs.readFileSync(path.join(root, f))).digest("hex")]);
+}
+
+/** A fingerprint of `definition` (any JSON), `upstream` (other fingerprints) and files (path, content hash). */
+export function hashOf(definition: unknown, upstream: string[], files: Array<[string, string]>): string {
+  const h = crypto.createHash("sha256");
+  h.update(`def:${stable(definition)}\n`);
+  for (const u of upstream) h.update(`needs:${u}\n`);
+  for (const [f, c] of files) h.update(`file:${f}:${c}\n`);
+  return h.digest("hex").slice(0, 32);
+}
+
 /**
  * A fingerprint of `definition` (any JSON), the files `globs` match under `root`, and `upstream`
  * (other units' fingerprints). Returns the hash and how many files went into it.
  */
 export function fingerprint(root: string, globs: string[], definition: unknown, upstream: string[] = []): { hash: string; files: number } {
-  const h = crypto.createHash("sha256");
-  h.update(`def:${stable(definition)}\n`);
-  for (const u of upstream) h.update(`needs:${u}\n`);
-  const files = matchFiles(root, globs);
-  for (const f of files) {
-    const c = crypto.createHash("sha256").update(fs.readFileSync(path.join(root, f))).digest("hex");
-    h.update(`file:${f}:${c}\n`);
-  }
-  return { hash: h.digest("hex").slice(0, 32), files: files.length };
+  const files = treeFiles(root, globs);
+  return { hash: hashOf(definition, upstream, files), files: files.length };
 }
 
 /** JSON with object keys sorted, so the same definition always hashes the same. */
