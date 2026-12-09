@@ -3,8 +3,9 @@
  * soundcheck check   [dir] [--setup] [--secrets]     validate the contract; write SETUP.md; test the secrets
  * soundcheck list    [dir] [--wave w] [--phase p] [--json]   every unit a run would do, and what each checks
  * soundcheck setup   [dir] [account...] [--human]    sign accounts in and save their sessions
+ * soundcheck preflight [dir] [run's selection options] [--json]   what a run would find before it spends anything
  * soundcheck run     [dir] [--phase p,q] [--task t] [--check c] [--target t] [--wave w] [--area a,b] [--journey j]
- *                    [--only spec,explore] [--fresh] [--keep-going] [--json] [--events file] [--run id] [--ask] [--force]
+ *                    [--only spec,explore] [--fresh] [--keep-going] [--no-preflight] [--json] [--events file] [--run id] [--ask] [--force]
  * soundcheck schema                                  print where the JSON Schemas are
  */
 import fs from "node:fs";
@@ -17,7 +18,7 @@ import { Vault } from "./secrets.js";
 import { Ledger, openLedgerStore } from "./ledger.js";
 import { load, type Project } from "./load.js";
 import { catalog } from "./catalog.js";
-import { configuredPhases, run, selectPhases, mark, EXIT_CODES, type RunEvent } from "./run.js";
+import { configuredPhases, preflightOnly, run, selectPhases, mark, EXIT_CODES, type RunEvent } from "./run.js";
 import { setup } from "./setup.js";
 
 const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the project fills in.
@@ -31,14 +32,21 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
   soundcheck setup [dir] [account ...] [--human] [--target <t>]
       Sign accounts in to the app and their integrations and save the sessions.
       --human opens a visible browser for sign-ins a person must do.
+  soundcheck preflight [dir] [--target <t>] [--phase …] [--unit …] [--area …] [--json]
+      What a run with the same options would check before it spends anything: the
+      targets answer, model keys can be read, a browser starts, saved sessions still
+      work (renewed when they don't, unless preflight.sessions is check). Exit code 0
+      when all is well, 3 when something would block.
   soundcheck run [dir] [--phase <automated,e2e,security>] [--task <t,u>] [--check <c,d>]
                  [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
                  [--only <spec,explore,script,manual,api>] [--fresh] [--keep-going]
-                 [--unit <u,v>] [--description <why>]
+                 [--unit <u,v>] [--description <why>] [--no-preflight]
                  [--json] [--events <file>] [--run <id>] [--ask] [--force]
       Run it: the automated tasks, then e2e, then security (the configured ones, or
       --phase in the order given). --unit runs exactly those units, as list --json
       names them; --description says why, in results.json and SUMMARY.md.
+      Before the first phase that needs the target, preflight checks what the run needs
+      and blocks only what depends on a problem; --no-preflight skips it.
       --task runs only those tasks, --check only those
       security checks (dependencies, secrets, headers, exposed); --area and the other
       area options run only the area phases. A task whose inputs haven't changed since
@@ -140,6 +148,27 @@ async function main() {
       if (r.failed.length) process.exit(1);
       return;
     }
+    case "preflight": {
+      const p = loadOrExit(rest[0] ?? ".");
+      const json = flags.json === true;
+      const r = await preflightOnly(p, {
+        phases: phasesFlag(flags.phase),
+        tasks: list(flags.task),
+        checks: list(flags.check),
+        units: list(flags.unit),
+        target: str("target"),
+        wave: str("wave"),
+        areas: list(flags.area),
+        journeys: list(flags.journey),
+        kinds: list(flags.only) as StepKind[] | undefined,
+        log: json ? (l) => console.error(l) : (l) => console.log(l),
+      });
+      const failed = r?.checks.filter((c) => c.status === "failed") ?? [];
+      if (json) process.stdout.write(JSON.stringify(r ? { checks: r.checks, ms: r.ms, deployed: r.deployed } : { checks: [] }, null, 2) + "\n");
+      else if (!r) console.log(p.master.preflight === false ? "Preflight is off (preflight: false)." : "Nothing to check: the selection opens no browser and uses no model.");
+      else console.log(failed.length ? `\n${failed.length} problem${failed.length === 1 ? "" : "s"}: what depends on ${failed.length === 1 ? "it" : "them"} would be blocked.` : "\nAll clear.");
+      process.exit(failed.length ? EXIT_CODES.blocked : 0);
+    }
     case "run": {
       const p = loadOrExit(rest[0] ?? ".");
       const kinds = list(flags.only) as StepKind[] | undefined;
@@ -157,6 +186,7 @@ async function main() {
         description: str("description"),
         fresh: flags.fresh === true,
         keepGoing: flags["keep-going"] === true,
+        ...(flags["no-preflight"] === true ? { preflight: false } : {}),
         run: str("run"),
         target: str("target"),
         wave: str("wave"),

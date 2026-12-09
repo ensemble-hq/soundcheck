@@ -19,6 +19,7 @@
  */
 import fs from "node:fs";
 import { test as base, expect, type Page } from "@playwright/test";
+import { watchA11y } from "./a11y.js";
 import { guard } from "./browser.js";
 import { makeContext, statePath, tagged, type RunContext } from "./context.js";
 import { fileFinding, type Finding } from "./findings.js";
@@ -88,6 +89,20 @@ export const test = base.extend<{
       return c.newPage();
     });
     for (const c of opened) await c.close().catch(() => {});
+  },
+  // With `accessibility` in the contract, each page the test shows is checked (only tests that use `page`).
+  page: async ({ page }, use, info) => {
+    const w = watchA11y(context(), page, {
+      area: process.env.SOUNDCHECK_AREA,
+      journey: process.env.SOUNDCHECK_JOURNEY,
+      step: process.env.SOUNDCHECK_STEP ? Number(process.env.SOUNDCHECK_STEP) : undefined,
+      account: process.env.SOUNDCHECK_ACCOUNT,
+      dir: process.env.SOUNDCHECK_STEP_DIR ?? info.outputDir,
+    });
+    await use(page);
+    const r = await w?.done();
+    if (r?.summary) info.annotations.push({ type: "accessibility", description: r.summary });
+    if (r?.failed) throw new Error(`${r.summary} See the findings.`);
   },
   finding: async ({ page }, use, info) => {
     const ctx = context();

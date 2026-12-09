@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { watchA11y } from "../a11y.js";
 import { openSession, allowedHosts } from "../browser.js";
 import { checkKind, describeCheck, fillCheck, runCheck } from "../checks.js";
 import { PageCondition, checkPage, describe as describeCondition, poll } from "../conditions.js";
@@ -268,6 +269,7 @@ export async function runExplore(sc: StepContext, step: Explore, outputs: Record
   const started = Date.now();
   const session = await openSession(ctx, account);
   const { page } = session;
+  const a11y = watchA11y(ctx, page, { area: sc.area.id, journey: sc.journey.id, step: sc.index, account, dir: sc.dir }, { follow: false });
   const transcript = fs.createWriteStream(path.join(sc.dir, "transcript.jsonl"));
   /** The transcript, also kept for the judge: every line redacted. */
   const log: string[] = [];
@@ -302,6 +304,7 @@ export async function runExplore(sc: StepContext, step: Explore, outputs: Record
     await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => {});
     await page.waitForTimeout(400);
     if (shots) await shoot("after");
+    await a11y?.check();
   };
 
   async function call(name: ToolName, input: any): Promise<Omit<ToolResult, "id"> | { finish: Finish }> {
@@ -475,7 +478,11 @@ export async function runExplore(sc: StepContext, step: Explore, outputs: Record
     const out: Record<string, string> = {};
     for (const k of Object.keys(outputs)) if (fin?.outputs?.[k] !== undefined) out[k] = cleanValue(hide(fin.outputs[k]));
     out.url = redact(page.url());
-    return { status: d.status, summary: d.summary, findings, evidence, expectations: d.expectations, outputs: out };
+    // Accessibility: filed as findings; it fails a step that would pass only at `failOn`.
+    const ax = await a11y?.done();
+    const status = ax?.failed && d.status === "passed" ? "failed" : d.status;
+    const summary = ax?.summary ? `${d.summary} ${ax.summary}` : d.summary;
+    return { status, summary, findings: findings + (ax?.violations ?? 0), evidence, expectations: d.expectations, outputs: out };
   };
   /** Why the step must stop now, or null. */
   const budgetSpent = (): string | null => {
@@ -498,6 +505,7 @@ export async function runExplore(sc: StepContext, step: Explore, outputs: Record
   try {
     if (e.startAt) await page.goto(new URL(e.startAt, ctx.target.url).toString(), { waitUntil: "domcontentloaded" }).catch(() => {});
     else await page.goto(ctx.target.url, { waitUntil: "domcontentloaded" }).catch(() => {});
+    await a11y?.check();
     let turn = await convo.send({ text: `Begin. The browser is open at ${page.url()}.` });
     for (;;) {
       sc.spend.add(cfg, turn.usage);
@@ -539,6 +547,7 @@ export async function runExplore(sc: StepContext, step: Explore, outputs: Record
     }
   } finally {
     transcript.end();
+    await a11y?.done().catch(() => {});
     await session.close();
   }
 }

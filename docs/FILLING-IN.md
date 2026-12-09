@@ -21,7 +21,7 @@ Soundcheck never looks at the site to work out what to test. It runs exactly wha
 version: 1
 name: <product>
 targets:                     # one per environment; the first is the default
-  production: { url: https://app.example.com, hosts: ["*.preview.example.com"] }
+  production: { url: https://app.example.com, hosts: ["*.preview.example.com"], health: /api/health }
 vault: { kind: 1password, vault: "<Product> E2E", token: keychain:<product>-e2e-op }
 inbox: { kind: cloudflare-worker, domain: e2e.example.com, url: vault:inbox/url, token: vault:inbox/token }
 app:
@@ -40,6 +40,8 @@ waves:                       # optional: which areas run together, and not befor
   - { id: first, areas: [accounts, core] }
 ledger: { kind: postgres, url: env:DATABASE_URL }   # optional: default a file; or redis, s3
 outputs: { kind: s3, bucket: <bucket>, prefix: soundcheck/runs/ }   # optional: upload run folders
+preflight: { sessionPath: /settings }   # optional: a page only a signed-in account can open
+accessibility: true          # optional: axe-core on the pages steps visit (npm i -D axe-core)
 ```
 
 Rules:
@@ -49,6 +51,9 @@ Rules:
 - **`app.notes` is what the agents know about the product.** Use the product's own words for its nouns, so a goal like "start a Change" makes sense.
 - **Hosts:** only list hosts the app itself lives on. Integration hosts (github.com and so on) are added for the accounts that use them.
 - **`ledger` and `outputs` only matter off one machine.** Leave them out for a person or a single CI runner. When runs are spread over workers (a job queue, a workflow engine), give the ledger a `postgres`, `redis` or `s3` store so they share what passed, and `outputs` an S3 bucket so run folders don't stay on a worker. Their URLs and keys are references like any secret; the worker can set `SOUNDCHECK_LEDGER` and `SOUNDCHECK_OUTPUTS` instead.
+- **`health`** is a path that answers when the app is up (a health or status endpoint), for preflight. Without it, the target's URL is asked; any answer below 500 counts.
+- **`preflight.sessionPath`** is a page that sends a signed-out visitor to the sign-in page (settings, a dashboard). Without it, preflight opens the target's root, which tells nothing if the root is a public landing page. Leave `sessions: renew` (the default) for unattended runs: an expired session is signed in again before anything runs. `check` blocks the account's journeys instead, for sign-ins that send email someone would notice.
+- **`accessibility`**: turn it on for apps people use in a browser. `tags` picks the standard (default WCAG 2.2 AA and below); `disable` takes axe rule ids the team has accepted; `exclude` takes CSS selectors of third-party widgets the team can't fix. Leave `failOn` at `never` to start, and raise it (`major`) once the backlog is cleared, so new problems fail the step that finds them.
 - **Pick the sign-in kind** from what the login page does: `password-form` (with `emailCode` if it can ask for an emailed code), `email-code` (email, then a code or link), `human-once` (a person signs in once; for sites with CAPTCHAs or hardware keys), or `none`.
 
 ## Automated tasks: the project's own tests

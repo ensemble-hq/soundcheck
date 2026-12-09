@@ -220,7 +220,8 @@ test("headers: what's missing is filed once for all pages; cookie values are nev
   const down = repo("  headers: true\n", "http://127.0.0.1:9");
   const r = await run(loaded(down), quiet);
   assert.equal(r.records[0].status, "blocked");
-  assert.match(r.records[0].summary, /the target didn't answer/);
+  // Preflight finds it first, before anything runs.
+  assert.match(r.records[0].summary, /^preflight: target "local" is down: http:\/\/127\.0\.0\.1:9 can't be reached/);
 });
 
 test("exposed: served files are found by their content, never kept; an app that answers every path isn't flagged", async () => {

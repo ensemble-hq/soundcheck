@@ -65,6 +65,7 @@ export const Target = z.object({
     ])
     .optional()
     .describe("Which commit the target runs, so a journey whose `covers` files are unchanged at that commit since it passed is not run again. Without it, every journey runs"),
+  health: z.string().optional().describe("A path (or a URL on an allowed host) that answers when the app is up, checked before a run spends anything. Default: the target's URL. Any answer below 500 counts as up"),
 });
 
 export const Vault = z.discriminatedUnion("kind", [
@@ -391,6 +392,50 @@ export const SecurityChecks = z
   .strict();
 export type SecurityChecks = z.infer<typeof SecurityChecks>;
 
+/**
+ * What a run checks before it spends anything: the target answers, the keys it needs can be read,
+ * a browser starts, and each account's saved session still works.
+ */
+export const Preflight = z
+  .union([
+    z.literal(false).describe("No preflight: every unit finds out for itself"),
+    z
+      .object({
+        sessions: z
+          .enum(["renew", "check", "off"])
+          .default("renew")
+          .describe("renew: an account whose saved session no longer works is signed in again (password-form and email-code sign-ins) before anything runs; check: its journeys are blocked instead; off: sessions aren't checked"),
+        sessionPath: z.string().optional().describe("A path only a signed-in account can open (it sends anyone else to the sign-in page), to tell a working session. Default: the target's root"),
+      })
+      .strict(),
+  ])
+  .describe("Checks made before a run spends model tokens or browser time; a problem blocks only the journeys and checks that depend on it");
+export type Preflight = z.infer<typeof Preflight>;
+
+/**
+ * Accessibility: axe-core on every page of the app that explore and spec steps visit, once per
+ * page per run. Pages are told apart by their path, with ids taken out (/projects/:id).
+ */
+export const Accessibility = on(
+  z
+    .object({
+      tags: z
+        .array(z.string())
+        .min(1)
+        .default(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .describe("The axe-core rule tags to check: wcag2a, wcag2aa, wcag21aa, wcag22aa, best-practice, …"),
+      disable: z.array(z.string()).default([]).describe("axe-core rule ids not to check, like color-contrast"),
+      exclude: z.array(z.string()).default([]).describe("CSS selectors of parts of pages to leave out, like a third-party widget"),
+      pages: z.number().int().positive().default(50).describe("The most pages one run checks"),
+      failOn: z
+        .enum(["blocker", "major", "minor", "note", "never"])
+        .default("never")
+        .describe("Issues this severe or worse fail the step that found them. Default: never (they are filed as findings, and the step stands on its own checks)"),
+    })
+    .strict(),
+).describe("Accessibility checks (axe-core) on the app's pages that explore and spec steps visit; needs the axe-core package");
+export type Accessibility = NonNullable<z.infer<typeof Accessibility>>;
+
 /** Where in S3 (or anything that speaks its API: MinIO, R2, GCS's interop) something is kept. */
 const S3Place = {
   bucket: z.string().min(1),
@@ -465,6 +510,8 @@ export const Master = z.object({
   security: SecurityChecks.optional().describe("Security checks that need no model; journeys in `phase: security` areas run after them"),
   ledger: LedgerStore.default({ kind: "file" }),
   outputs: Outputs.optional(),
+  preflight: Preflight.prefault({}),
+  accessibility: Accessibility,
 });
 
 export type Master = z.infer<typeof Master>;
