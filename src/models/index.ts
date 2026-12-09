@@ -1,8 +1,7 @@
 import type { RunContext } from "../context.js";
 import type { Model } from "../contract.js";
 import type { Vault } from "../secrets.js";
-import { anthropicModel } from "./anthropic.js";
-import { openaiCompatibleModel } from "./openai-compatible.js";
+import { aiSdkModel } from "./ai-sdk.js";
 import type { ModelPlugin } from "./types.js";
 
 export type * from "./types.js";
@@ -20,5 +19,5 @@ export async function modelFor(ctx: RunContext, key: string): Promise<ModelPlugi
   const cfg = ctx.project.master.models[key];
   if (!cfg) throw new Error(`no model "${key}" in soundcheck.yaml`);
   if (override) return override(cfg, ctx.vault);
-  return cfg.provider === "anthropic" ? anthropicModel(cfg, ctx.vault) : openaiCompatibleModel(cfg, ctx.vault);
+  return aiSdkModel(cfg, ctx.vault);
 }

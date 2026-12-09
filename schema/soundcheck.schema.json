@@ -647,13 +647,21 @@
             "maximum": 9007199254740991
           },
           "pricePerMTok": {
-            "description": "For the spend budget",
+            "description": "Dollars per million tokens, for the spend budget",
             "type": "object",
             "properties": {
               "input": {
                 "type": "number"
               },
               "output": {
+                "type": "number"
+              },
+              "cacheRead": {
+                "description": "Default: the input price",
+                "type": "number"
+              },
+              "cacheWrite": {
+                "description": "Default: the input price",
                 "type": "number"
               }
             },
