@@ -916,6 +916,11 @@
               "title": {
                 "type": "string"
               },
+              "description": {
+                "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+                "type": "string",
+                "maxLength": 300
+              },
               "run": {
                 "description": "The command, run with sh in the repository root (or `cwd`). Exit 0 passes, 3 is blocked, anything else fails",
                 "type": "string"

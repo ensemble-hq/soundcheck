@@ -100,6 +100,10 @@ security:
 - **`failOn`** on any check (default `major`): findings this severe or worse fail it; lesser ones are filed and it passes.
 - In CI, install the scanners before the run (both have release binaries and GitHub Actions). Without one, its check is blocked, never passed.
 
+## Descriptions
+
+Give every automated task, area, journey and step a `description`: one or two sentences on what it checks, in the product's words ("A note typed in is saved and shown again after a reload", not "tests NoteEditor"). They are what a person or an agent reads in `soundcheck list --json` to choose what to run for a change, so say what behaviour breaks if it fails, and name the feature the way the code and the team do. A step whose goal already says it all can go without.
+
 ## Area files: areas/<area>.yaml
 
 One file per area of the product. An area holds journeys; a journey is a list of steps run in order as one account (`as`). A step that fails or is blocked ends its journey. An area runs in the `e2e` phase, or with `phase: security` in the security phase: use that for isolation and access checks (an outsider trying another account's URLs, a viewer trying to edit), which run after the e2e phase.

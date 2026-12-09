@@ -75,7 +75,7 @@ test("dependencies with osv-scanner: each advisory filed, failOn decides, cached
     const rec = r.records.find((x) => x.unit === "security:dependencies")!;
     assert.equal(rec.status, "failed");
     assert.match(rec.summary, /^2 advisor(y|ie)s: 1 major, 1 minor$/);
-    assert.match(rec.recheck, /--check dependencies$/);
+    assert.match(rec.recheck, /--unit security:dependencies$/);
     const f = findingsOf(r.ctx.outDir);
     assert.deepEqual(
       f.map((x) => [x.severity, x.title]),

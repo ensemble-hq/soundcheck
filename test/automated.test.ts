@@ -88,14 +88,14 @@ test("a failed phase stops the next, unless keepGoing; each record says how to r
   assert.deepEqual(r.phases.map((ph) => `${ph.id}:${ph.status}`), ["automated:failed", "e2e:skipped"]);
   assert.equal(r.phases[1].summary, "automated failed");
   assert.equal(r.records.length, 1);
-  assert.match(r.records[0].recheck, /^soundcheck run \S+ --task unit$/);
+  assert.match(r.records[0].recheck, /^soundcheck run \S+ --unit automated:unit$/);
   const summary = fs.readFileSync(path.join(r.ctx.outDir, "SUMMARY.md"), "utf8");
   assert.match(summary, /To re-check after a fix/);
-  assert.match(summary, /--task unit/);
+  assert.match(summary, /--unit automated:unit/);
 
   const k = await run(p, { ...quiet, keepGoing: true });
   assert.deepEqual(k.phases.map((ph) => `${ph.id}:${ph.status}`), ["automated:failed", "e2e:passed"]);
-  assert.match(k.records[1].recheck, /--area web --journey j/);
+  assert.match(k.records[1].recheck, /--unit e2e:web\/j/);
   assert.equal(k.records[1].unit, "e2e:web/j");
   const results = JSON.parse(fs.readFileSync(path.join(k.ctx.outDir, "results.json"), "utf8"));
   assert.deepEqual(results.phases.map((ph: { id: string }) => ph.id), ["automated", "e2e"]);
@@ -111,7 +111,7 @@ test("phases: any order, area options mean the area phases, security areas run l
   assert.deepEqual(selectPhases(p, { phases: ["security", "automated"] }), ["security", "automated"]);
   const r = await run(p, { ...quiet, phases: ["security", "automated"] });
   assert.deepEqual(r.records.map((x) => `${x.phase}:${x.journey}`), ["security:j", "automated:unit"]);
-  assert.match(r.records[0].recheck, /--area iso --journey j/);
+  assert.match(r.records[0].recheck, /--unit security:iso\/j/);
   assert.throws(() => selectPhases(loaded(repo(`  tasks:\n    - { id: unit, run: "true" }\n`)), { phases: ["e2e"] }), /nothing for phase "e2e"/);
 });
 
