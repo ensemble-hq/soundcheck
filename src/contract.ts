@@ -110,7 +110,15 @@ export const Model = z.object({
   apiKey: Ref.optional().describe("Default: the provider's own environment variable"),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
   maxOutputTokens: z.number().int().positive().default(16000),
-  pricePerMTok: z.object({ input: z.number(), output: z.number() }).optional().describe("For the spend budget"),
+  pricePerMTok: z
+    .object({
+      input: z.number(),
+      output: z.number(),
+      cacheRead: z.number().optional().describe("Default: the input price"),
+      cacheWrite: z.number().optional().describe("Default: the input price"),
+    })
+    .optional()
+    .describe("Dollars per million tokens, for the spend budget"),
 });
 
 export const Budgets = z.object({

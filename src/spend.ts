@@ -8,8 +8,11 @@ export class Spend {
   constructor(private readonly budgets: Master["budgets"]) {}
 
   add(model: Model, u: Usage): void {
-    this.tokens += u.inputTokens + u.outputTokens;
-    if (model.pricePerMTok) this.usd += (u.inputTokens * model.pricePerMTok.input + u.outputTokens * model.pricePerMTok.output) / 1e6;
+    const read = u.cacheReadTokens ?? 0;
+    const write = u.cacheWriteTokens ?? 0;
+    this.tokens += u.inputTokens + read + write + u.outputTokens;
+    const p = model.pricePerMTok;
+    if (p) this.usd += (u.inputTokens * p.input + read * (p.cacheRead ?? p.input) + write * (p.cacheWrite ?? p.input) + u.outputTokens * p.output) / 1e6;
   }
 
   /** Why the run should pause, or null. */
