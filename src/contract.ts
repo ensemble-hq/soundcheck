@@ -212,7 +212,10 @@ export const Precondition = z.union([
 
 const outputName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "letters, digits and _");
 /** Keys every step kind takes. */
+const description = z.string().max(300).optional().describe("One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change");
+
 const common = {
+  description,
   id: id.optional().describe("Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}"),
   outputs: z
     .record(outputName, z.string())
@@ -251,6 +254,7 @@ export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep, ApiS
 export const Journey = z.object({
   id,
   title: z.string().optional(),
+  description,
   covers: z.array(z.string()).optional().describe("Globs (from the repository root; `!` excludes) of the source files this journey exercises, added to the area's. With the target's `version`, a journey none of whose files changed since it passed is not run again"),
   as: id.optional().describe("The account the journey runs as. Required unless every step is manual or a script"),
   target: id.optional(),
@@ -283,6 +287,7 @@ export const AutomatedTask = z
   .object({
     id,
     title: z.string().optional(),
+    description,
     run: z.string().optional().describe("The command, run with sh in the repository root (or `cwd`). Exit 0 passes, 3 is blocked, anything else fails"),
     cwd: z.string().optional().describe("Where to run it, relative to the repository root"),
     timeout: Timeout.default("15m"),

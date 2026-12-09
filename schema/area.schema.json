@@ -43,6 +43,11 @@
           "title": {
             "type": "string"
           },
+          "description": {
+            "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+            "type": "string",
+            "maxLength": 300
+          },
           "covers": {
             "description": "Globs (from the repository root; `!` excludes) of the source files this journey exercises, added to the area's. With the target's `version`, a journey none of whose files changed since it passed is not run again",
             "type": "array",
@@ -87,6 +92,11 @@
                           "boolean"
                         ]
                       }
+                    },
+                    "description": {
+                      "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+                      "type": "string",
+                      "maxLength": 300
                     },
                     "id": {
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
@@ -581,6 +591,11 @@
                         "goal"
                       ]
                     },
+                    "description": {
+                      "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+                      "type": "string",
+                      "maxLength": 300
+                    },
                     "id": {
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
                       "type": "string",
@@ -813,6 +828,11 @@
                         "run"
                       ]
                     },
+                    "description": {
+                      "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+                      "type": "string",
+                      "maxLength": 300
+                    },
                     "id": {
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
                       "type": "string",
@@ -1032,6 +1052,11 @@
                       "required": [
                         "checklist"
                       ]
+                    },
+                    "description": {
+                      "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+                      "type": "string",
+                      "maxLength": 300
                     },
                     "id": {
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
@@ -1352,6 +1377,11 @@
                       ],
                       "additionalProperties": false,
                       "description": "An HTTP call the runner makes and checks: for what isn't on a page, like a record another system created"
+                    },
+                    "description": {
+                      "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+                      "type": "string",
+                      "maxLength": 300
                     },
                     "id": {
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",

@@ -33,6 +33,14 @@ export const SECURITY_CHECKS = ["dependencies", "secrets", "headers", "exposed"]
 export type SecurityCheckId = (typeof SECURITY_CHECKS)[number];
 export const checkUnit = (id: string) => `security:${id}`;
 
+/** What each check does, for the catalog. */
+export const CHECK_DESCRIPTIONS: Record<SecurityCheckId, string> = {
+  dependencies: "Known vulnerabilities in the project's dependencies (osv-scanner or npm audit on the lockfiles).",
+  secrets: "Secrets committed to the repository's files (gitleaks; values are never read).",
+  headers: "The target's HTTPS, HSTS, clickjacking protection, CSP, nosniff and cookie flags.",
+  exposed: "Files and pages the target must not serve: .git, .env, keys, dumps, status pages.",
+};
+
 type Cfg<K extends SecurityCheckId> = NonNullable<SecurityChecks[K]>;
 
 const ORDER: Severity[] = ["blocker", "major", "minor", "note"];
