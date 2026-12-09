@@ -23,13 +23,15 @@ import picomatch from "picomatch";
 import type { SecurityChecks } from "../contract.js";
 import type { RunContext } from "../context.js";
 import { fileFinding, type Finding, type Severity } from "../findings.js";
-import { fingerprint, type Ledger, type LedgerEntry } from "../ledger.js";
+import { fingerprint, hashOf, type Ledger, type LedgerEntry } from "../ledger.js";
+import type { Spend } from "../spend.js";
+import { planAudit, runAudit, type AuditPlan } from "./audit.js";
 import type { Project } from "../load.js";
 import { redact } from "../secrets.js";
 import { repoRoot, start } from "./automated.js";
 import type { StepResult } from "./types.js";
 
-export const SECURITY_CHECKS = ["dependencies", "secrets", "headers", "exposed"] as const;
+export const SECURITY_CHECKS = ["dependencies", "secrets", "headers", "exposed", "audit"] as const;
 export type SecurityCheckId = (typeof SECURITY_CHECKS)[number];
 export const checkUnit = (id: string) => `security:${id}`;
 
@@ -39,6 +41,7 @@ export const CHECK_DESCRIPTIONS: Record<SecurityCheckId, string> = {
   secrets: "Secrets committed to the repository's files (gitleaks; values are never read).",
   headers: "The target's HTTPS, HSTS, clickjacking protection, CSP, nosniff and cookie flags.",
   exposed: "Files and pages the target must not serve: .git, .env, keys, dumps, status pages.",
+  audit: "An AI review of the source code for vulnerabilities (access control, injection, SSRF, ...), each finding checked by an independent model before it is filed.",
 };
 
 type Cfg<K extends SecurityCheckId> = NonNullable<SecurityChecks[K]>;
@@ -64,6 +67,8 @@ export interface CheckPlan {
   tool?: string;
   /** Why it can't run (no scanner), when it can't. */
   blocked?: string;
+  /** The audit: its files, and which are already audited. */
+  audit?: AuditPlan;
 }
 
 /** The checks a run does, in order, with fingerprints and what's cached. `only` picks by id. */
@@ -84,6 +89,15 @@ export async function planSecurity(p: Project, ledger: Ledger | null, o: { only?
     const unit = checkUnit(id);
     if (id === "headers" || id === "exposed") {
       out.push({ id, unit, live: true });
+      continue;
+    }
+    if (id === "audit") {
+      const ap = await planAudit(p, cfgOf(p, "audit"), ledger, o.fresh);
+      // Files over maxFiles wait for a later run, so the audit as a whole is never cached then.
+      const whole = !ap.skipped.some((x) => x.why.startsWith("over maxFiles"));
+      const fp = whole ? hashOf({ check: "audit" }, ap.files.map((f) => f.fingerprint), []) : undefined;
+      const cached = fp && ledger && !o.fresh ? await ledger.passed(unit, fp) : undefined;
+      out.push({ id, unit, live: false, tool: `model ${ap.model}`, audit: ap, files: ap.files.filter((f) => !f.cached).length, ...(fp ? { fingerprint: fp } : {}), ...(cached ? { cached } : {}) });
       continue;
     }
     const tool = id === "secrets" ? { bin: "gitleaks" } : dependencyTool(root, cfgOf(p, "dependencies"));
@@ -153,11 +167,18 @@ export interface CheckResult extends StepResult {
   found?: Partial<Record<Severity, number>>;
 }
 
+/** What the audit needs from the run: the ledger for its files, the spend for its budget. */
+export interface CheckEnv {
+  ledger: Ledger;
+  spend: Spend;
+  log: (line: string) => void;
+}
+
 /** Runs one check, files its findings, and says whether it passed. Evidence goes in `dir`. */
-export async function runSecurityCheck(ctx: RunContext, plan: CheckPlan, dir: string): Promise<CheckResult> {
+export async function runSecurityCheck(ctx: RunContext, plan: CheckPlan, dir: string, env?: CheckEnv): Promise<CheckResult> {
   if (plan.blocked) return { status: "blocked", summary: plan.blocked };
   const p = ctx.project;
-  let got: { findings: Finding[]; evidence: string[]; noun: string } | { status: "blocked" | "failed"; summary: string; evidence?: string[] };
+  let got: { findings: Finding[]; evidence: string[]; noun: string; incomplete?: string } | { status: "blocked" | "failed"; summary: string; evidence?: string[] };
   switch (plan.id) {
     case "dependencies":
       got = await dependencies(ctx, cfgOf(p, "dependencies"), plan.tool!, dir);
@@ -171,6 +192,10 @@ export async function runSecurityCheck(ctx: RunContext, plan: CheckPlan, dir: st
     case "exposed":
       got = await exposed(ctx, cfgOf(p, "exposed"), dir);
       break;
+    case "audit":
+      if (!env) throw new Error("the audit needs the run's ledger and spend");
+      got = await audit(ctx, plan, dir, env);
+      break;
   }
   if ("status" in got) return got;
   const failOn = cfgOf(p, plan.id).failOn;
@@ -182,12 +207,33 @@ export async function runSecurityCheck(ctx: RunContext, plan: CheckPlan, dir: st
   const bad = got.findings.filter((f) => atLeast(f.severity, failOn)).length;
   const counts = ORDER.filter((s) => found[s]).map((s) => `${found[s]} ${s}`).join(", ");
   const n = got.findings.length;
+  // Found something bad: failed, even if it didn't get through everything. Otherwise unfinished is blocked.
+  const said = n ? `${n} ${n === 1 ? got.noun : plural(got.noun)}: ${counts}${bad ? "" : ` (none ${failOn} or worse)`}` : `no ${plural(got.noun)}`;
   return {
-    status: bad ? "failed" : "passed",
-    summary: n ? `${n} ${n === 1 ? got.noun : plural(got.noun)}: ${counts}${bad ? "" : ` (none ${failOn} or worse)`}` : `no ${plural(got.noun)}`,
+    status: bad ? "failed" : got.incomplete ? "blocked" : "passed",
+    summary: got.incomplete ? `${said}; ${got.incomplete}` : said,
     findings: n,
     found,
     evidence: got.evidence,
+  };
+}
+
+async function audit(ctx: RunContext, plan: CheckPlan, dir: string, env: CheckEnv) {
+  const cfg = cfgOf(ctx.project, "audit");
+  const ap = plan.audit!;
+  const r = await runAudit(ctx, cfg, ap, env.ledger, env.spend, env.log);
+  const evidence = path.join(dir, "audit.json");
+  fs.writeFileSync(
+    evidence,
+    JSON.stringify({ model: ap.model, verify: ap.verify, audited: r.audited, cached: r.cached, skipped: ap.skipped, stopped: r.stopped, failures: r.failures, candidates: r.candidates }, null, 2),
+  );
+  const over = ap.skipped.filter((x) => x.why.startsWith("over maxFiles")).length;
+  const incomplete = [r.stopped, r.failures.length && `${r.failures.length} file${r.failures.length === 1 ? "" : "s"} not audited (${r.failures[0]}${r.failures.length > 1 ? ", …" : ""})`, over && `${over} files over maxFiles wait for the next run`].filter(Boolean).join("; ");
+  return {
+    findings: r.findings.map(({ file: _file, line: _line, category: _cat, confirmed: _conf, ...f }) => f),
+    evidence: [evidence],
+    noun: "vulnerability",
+    ...(incomplete ? { incomplete: `audited ${r.audited} files, ${r.cached} unchanged; ${incomplete}` } : {}),
   };
 }
 

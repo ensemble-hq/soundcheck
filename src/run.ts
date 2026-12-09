@@ -266,7 +266,7 @@ export async function run(project: Project, opts: RunOptions = {}): Promise<RunR
       const recs: StepRecord[] = [];
       if (phase === "automated") recs.push(...(await runAutomated(base, project, o, ledger, progress)));
       else {
-        if (phase === "security" && project.master.security && (byUnit ? o.checks!.length > 0 : !areaPicked)) recs.push(...(await runChecks(base, project, o, ledger, progress)));
+        if (phase === "security" && project.master.security && (byUnit ? o.checks!.length > 0 : !areaPicked)) recs.push(...(await runChecks(base, project, o, ledger, spend, progress)));
         const r = await runAreas(base, project, areas.filter((a) => a.phase === phase), phase, o, spend, ledger, deployed, known, progress);
         paused = r.paused;
         recs.push(...r.records);
@@ -375,7 +375,7 @@ async function runAutomated(ctx: RunContext, project: Project, o: RunOptions, le
 }
 
 /** The security phase's checks that need no model: scanners on the checkout, HTTP checks on the target. */
-async function runChecks(ctx: RunContext, project: Project, o: RunOptions, ledger: Ledger, progress: Progress): Promise<StepRecord[]> {
+async function runChecks(ctx: RunContext, project: Project, o: RunOptions, ledger: Ledger, spend: Spend, progress: Progress): Promise<StepRecord[]> {
   const log = progress.log;
   const out: StepRecord[] = [];
   const plans = await planSecurity(project, ledger, { only: o.checks, fresh: o.fresh });
@@ -389,13 +389,15 @@ async function runChecks(ctx: RunContext, project: Project, o: RunOptions, ledge
       const dir = path.join(ctx.outDir, "checks", plan.id);
       fs.mkdirSync(dir, { recursive: true });
       const t0 = Date.now();
+      const before = spend.snapshot();
       let res: StepResult;
       try {
-        res = await runSecurityCheck(ctx, plan, dir);
+        res = await runSecurityCheck(ctx, plan, dir, { ledger, spend, log });
       } catch (e) {
         res = { status: "failed", summary: `error: ${(e as Error).message.split("\n")[0]}` };
       }
-      r = { ...rec, ...res, ms: Date.now() - t0 };
+      const used = spend.since(before);
+      r = { ...rec, ...res, ms: Date.now() - t0, ...(used ? { tokens: used } : {}) };
       if (plan.fingerprint && (r.status === "passed" || r.status === "failed")) await ledger.record(plan.unit, { fingerprint: plan.fingerprint, status: r.status, run: ctx.run, at: new Date().toISOString(), summary: r.summary.slice(0, 300) });
     }
     out.push(r);

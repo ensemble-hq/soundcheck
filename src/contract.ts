@@ -371,6 +371,22 @@ export const SecurityChecks = z
         })
         .strict(),
     ).describe("Files and pages the target must not serve"),
+    audit: on(
+      z
+        .object({
+          model: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional().describe("A key of `models`. Default: `auditor` if there is one, else `explorer`"),
+          paths: z.array(z.string()).optional().describe("Globs (from `root`) of the files to read. Default: source files of the usual languages. Files that hold secrets (.env*, keys, certificates, credentials) are never read, whatever this says"),
+          exclude: z.array(z.string()).default([]).describe("Globs to leave out as well: generated code, fixtures"),
+          instructions: z.string().optional().describe("What matters most in this app: its tenancy model, its roles, the routes that handle money. Added to the auditor's instructions"),
+          maxFiles: z.number().int().positive().default(300).describe("The most files one run audits; files already audited and unchanged don't count"),
+          verify: z
+            .union([z.literal(false), z.object({ model: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) })])
+            .optional()
+            .describe("Each finding is checked against the code by an independent model call before it is filed. Default: the audit's model, in a fresh conversation; `false` files them unchecked"),
+          failOn,
+        })
+        .strict(),
+    ).describe("An AI audit of the source code. Needs a model key. Incremental: only files that changed are read again. Values shaped like secrets are replaced before anything is sent"),
   })
   .strict();
 export type SecurityChecks = z.infer<typeof SecurityChecks>;

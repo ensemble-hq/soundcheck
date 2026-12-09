@@ -86,17 +86,19 @@ automated:
 
 ```yaml
 security:
+  audit: { instructions: "Each project belongs to one team; only its members may see or change it." }
   dependencies: true                  # osv-scanner (or npm audit) on the checkout
   secrets: { ignore: ["test/fixtures/**"] }   # gitleaks on the checkout
   headers: { pages: [/, /login, /app] }       # the target's headers and cookies
   exposed: { paths: [/admin/debug, /metrics] }  # more paths that must not be served
 ```
 
-- **Turn on all four** unless there's a reason not to. `true` takes a check's defaults.
+- **Turn on the four scanners** unless there's a reason not to, and `audit` when a model key is available. `true` takes a check's defaults.
 - **`dependencies`** needs osv-scanner on PATH (it reads every lockfile it knows), or `tool: npm-audit` with a package-lock.json. `ignore` takes advisory ids the team has accepted (`GHSA-…`, `CVE-…`); write down why in a comment.
 - **`secrets`** needs gitleaks on PATH. If the repository has a `.gitleaks.toml`, it counts. Put test fixtures with fake keys in `ignore` rather than turning the check off.
 - **`headers.pages`**: the sign-in page and a page behind it, as well as `/`. A target on `http://localhost` gets no HTTPS findings.
 - **`exposed.paths`**: admin, debug and metrics paths the app has that must not be public, from its routes and its server config.
+- **`audit`** needs a model: it uses `models.auditor` if there is one, else `explorer`. Write `instructions` from what you know of the app: its tenancy model (what a user must never see of another's), its roles, the routes that touch money or other people's data. Put generated code and fixtures in `exclude`. `maxFiles` (default 300) caps one run; unchanged files don't count, so a large codebase gets through over a few runs. `verify` defaults to the same model in a fresh conversation; a different model family is a stronger second opinion.
 - **`failOn`** on any check (default `major`): findings this severe or worse fail it; lesser ones are filed and it passes.
 - In CI, install the scanners before the run (both have release binaries and GitHub Actions). Without one, its check is blocked, never passed.
 

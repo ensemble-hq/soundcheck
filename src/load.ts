@@ -87,6 +87,12 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
     if (integ.kind === "github" && !m.vault) problems.push({ file: masterFile, where: `integrations.${iid}`, message: "github signs in with a password and TOTP from the vault: add `vault`" });
   }
   for (const w of m.waves) for (const a of w.areas) need(areaFiles.has(a), masterFile, `waves.${w.id}`, `no area "${a}"`);
+  if (m.security?.audit) {
+    const a = m.security.audit;
+    const model = a.model ?? (m.models.auditor ? "auditor" : "explorer");
+    need(!!m.models[model], masterFile, "security.audit.model", `no model "${model}" in \`models\`${a.model ? "" : " (the audit uses `auditor`, else `explorer`)"}`);
+    if (a.verify) need(!!m.models[a.verify.model], masterFile, "security.audit.verify.model", `no model "${a.verify.model}" in \`models\``);
+  }
   if (m.judge && m.judge.model) need(!!m.models[m.judge.model], masterFile, "judge.model", `no model "${m.judge.model}" in \`models\``);
 
   for (const [tk, t] of Object.entries(m.targets)) {
