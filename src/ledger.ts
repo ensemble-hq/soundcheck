@@ -33,6 +33,8 @@ export interface LedgerEntry {
   /** When it was recorded, ISO 8601. Of two entries for a unit, the later one stays. */
   at: string;
   summary: string;
+  /** What the unit keeps for later runs (the audit: a file's findings). JSON. */
+  data?: unknown;
 }
 
 /** Where the ledger is kept. Implement it to keep it somewhere else. */

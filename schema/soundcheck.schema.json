@@ -1327,6 +1327,84 @@
               "additionalProperties": false
             }
           ]
+        },
+        "audit": {
+          "description": "An AI audit of the source code. Needs a model key. Incremental: only files that changed are read again. Values shaped like secrets are replaced before anything is sent",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "description": "A key of `models`. Default: `auditor` if there is one, else `explorer`",
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]*$"
+                },
+                "paths": {
+                  "description": "Globs (from `root`) of the files to read. Default: source files of the usual languages. Files that hold secrets (.env*, keys, certificates, credentials) are never read, whatever this says",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "exclude": {
+                  "default": [],
+                  "description": "Globs to leave out as well: generated code, fixtures",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "instructions": {
+                  "description": "What matters most in this app: its tenancy model, its roles, the routes that handle money. Added to the auditor's instructions",
+                  "type": "string"
+                },
+                "maxFiles": {
+                  "default": 300,
+                  "description": "The most files one run audits; files already audited and unchanged don't count",
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "verify": {
+                  "description": "Each finding is checked against the code by an independent model call before it is filed. Default: the audit's model, in a fresh conversation; `false` files them unchecked",
+                  "anyOf": [
+                    {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "model": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]*$"
+                        }
+                      },
+                      "required": [
+                        "model"
+                      ]
+                    }
+                  ]
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "additionalProperties": false

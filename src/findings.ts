@@ -1,8 +1,14 @@
 /**
  * Findings: what a run reports for people to look at. Soundcheck files findings; it never fixes
  * anything. Each goes to the run's findings.jsonl, and also to GitHub issues when the contract
- * says so (one issue per distinct title per journey per run, labelled, carrying the run tag).
+ * says so (labelled, carrying the run tag).
+ *
+ * Every finding has a fingerprint that names it across runs (its own, like the audit's, or one
+ * from its area, journey and title). Within a run, a finding is filed once. With GitHub issues,
+ * one that already has an open issue (its fingerprint is in the issue's body) isn't opened again:
+ * the finding links to it, marked `known`. SOUNDCHECK_GITHUB_API points at GitHub Enterprise.
  */
+import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,12 +30,20 @@ export interface Finding {
   url?: string;
   evidence?: string[];
   by?: string;
+  /**
+   * Names the finding across runs: the same problem found again has the same fingerprint, so it
+   * isn't filed twice. Default: from its area, journey and title.
+   */
+  fingerprint?: string;
 }
 
 export interface Filed extends Finding {
   run: string;
   at: string;
+  fingerprint: string;
   issue?: string;
+  /** It already had an open issue, from an earlier run. */
+  known?: boolean;
 }
 
 const seen = new Map<string, Set<string>>();
@@ -37,22 +51,71 @@ const seen = new Map<string, Set<string>>();
 const clean = (v: unknown): unknown => (typeof v === "string" ? redact(v) : Array.isArray(v) ? v.map(clean) : v);
 
 export async function fileFinding(ctx: RunContext, f: Finding): Promise<Filed> {
-  const out = Object.fromEntries(Object.entries({ ...f, run: ctx.run, at: new Date().toISOString() }).map(([k, v]) => [k, clean(v)])) as unknown as Filed;
+  const out = Object.fromEntries(Object.entries({ ...f, run: ctx.run, at: new Date().toISOString(), fingerprint: fingerprintOf(f) }).map(([k, v]) => [k, clean(v)])) as unknown as Filed;
   const runSeen = seen.get(ctx.run) ?? new Set<string>();
   seen.set(ctx.run, runSeen);
-  const key = `${out.area}/${out.journey}/${out.title}`.toLowerCase();
-  const dup = runSeen.has(key);
-  runSeen.add(key);
+  const dup = runSeen.has(out.fingerprint);
+  runSeen.add(out.fingerprint);
   const cfg = ctx.project.master.findings;
   if (cfg.kind === "github-issues" && !dup) {
     try {
-      out.issue = await openIssue(ctx, cfg, out);
+      const open = await openIssues(ctx, cfg);
+      const had = open.get(out.fingerprint);
+      if (had) Object.assign(out, { issue: had, known: true });
+      else {
+        out.issue = await openIssue(ctx, cfg, out);
+        open.set(out.fingerprint, out.issue);
+      }
     } catch (e) {
       out.issue = `not filed: ${(e as Error).message}`;
     }
   }
   fs.appendFileSync(path.join(ctx.outDir, "findings.jsonl"), JSON.stringify(out) + "\n");
   return out;
+}
+
+/** The finding's fingerprint: a short hash of its own, or of its area, journey and title. */
+export function fingerprintOf(f: Finding): string {
+  const basis = f.fingerprint ?? `${f.area ?? ""}/${f.journey ?? ""}/${f.title.toLowerCase().replace(/\s+/g, " ").trim()}`;
+  return crypto.createHash("sha256").update(basis).digest("hex").slice(0, 16);
+}
+
+const MARK = /<!-- soundcheck:fingerprint=([0-9a-f]{16}) -->/;
+const api = () => (process.env.SOUNDCHECK_GITHUB_API ?? "https://api.github.com").replace(/\/+$/, "");
+const openByRun = new Map<string, Promise<Map<string, string>>>();
+
+/** Open issues with the findings label, by fingerprint: read once per run. */
+function openIssues(ctx: RunContext, cfg: { repo: string; label: string; token?: string }): Promise<Map<string, string>> {
+  const key = `${ctx.run}:${cfg.repo}`;
+  if (!openByRun.has(key))
+    openByRun.set(
+      key,
+      (async () => {
+        const out = new Map<string, string>();
+        const token = cfg.token ? resolveRef(cfg.token, ctx.vault).reveal() : process.env.GITHUB_TOKEN;
+        const q = `state=open&labels=${encodeURIComponent(cfg.label)}&per_page=100`;
+        let issues: Array<{ html_url: string; body?: string | null }> = [];
+        if (token) {
+          for (let page = 1; page <= 10; page++) {
+            const res = await fetch(`${api()}/repos/${cfg.repo}/issues?${q}&page=${page}`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" } });
+            if (!res.ok) throw new Error(`GitHub answered ${res.status} listing issues`);
+            const got = (await res.json()) as typeof issues;
+            issues.push(...got);
+            if (got.length < 100) break;
+          }
+        } else
+          issues = execFileSync("gh", ["api", "--paginate", `repos/${cfg.repo}/issues?${q}`, "--jq", ".[] | {html_url, body}"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+            .split("\n")
+            .filter(Boolean)
+            .map((l) => JSON.parse(l));
+        for (const i of issues) {
+          const m = MARK.exec(i.body ?? "");
+          if (m && !out.has(m[1])) out.set(m[1], i.html_url);
+        }
+        return out;
+      })(),
+    );
+  return openByRun.get(key)!;
 }
 
 export function readFindings(outDir: string): Filed[] {
@@ -71,11 +134,12 @@ async function openIssue(ctx: RunContext, cfg: { repo: string; label: string; to
     f.url ? `\n**Page:** ${f.url}` : "",
     f.evidence?.length ? `\n**Evidence** (on the machine that ran it)\n${f.evidence.map((e) => `- \`${path.relative(ctx.project.dir, e)}\``).join("\n")}` : "",
     `\nRun \`${f.run}\`${f.by ? `, reported by ${f.by}` : ""}. Filed by Soundcheck.`,
+    `<!-- soundcheck:fingerprint=${f.fingerprint} -->`,
   ].join("\n");
   const payload = { title: `[${f.severity}] ${f.title}`, body, labels: [cfg.label, `severity:${f.severity}`] };
   const token = cfg.token ? resolveRef(cfg.token, ctx.vault).reveal() : process.env.GITHUB_TOKEN;
   if (token) {
-    const res = await fetch(`https://api.github.com/repos/${cfg.repo}/issues`, {
+    const res = await fetch(`${api()}/repos/${cfg.repo}/issues`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json" },
       body: JSON.stringify(payload),
