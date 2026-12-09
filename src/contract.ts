@@ -313,6 +313,42 @@ export const AutomatedTask = z
   .strict();
 export type AutomatedTask = z.infer<typeof AutomatedTask>;
 
+/** Where in S3 (or anything that speaks its API: MinIO, R2, GCS's interop) something is kept. */
+const S3Place = {
+  bucket: z.string().min(1),
+  region: z.string().optional().describe("Default: AWS_REGION, else us-east-1"),
+  endpoint: Ref.optional().describe("For an S3-compatible server (MinIO, R2): its URL. Default: AWS, or AWS_ENDPOINT_URL_S3"),
+  accessKeyId: Ref.optional().describe("Default: the AWS SDK's own credential chain (env, profile, role)"),
+  secretAccessKey: Ref.optional(),
+};
+const namespace = z
+  .string()
+  .regex(/^[A-Za-z0-9._-]+$/)
+  .optional()
+  .describe("Keeps this project's entries apart from others' in a shared store. Default: the contract's name, in lower case with dashes");
+
+export const LedgerStore = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("file"), path: z.string().optional().describe("Relative to this file. Default: .soundcheck/ledger.json") }).strict(),
+    z
+      .object({
+        kind: z.literal("postgres"),
+        url: Ref.describe("A postgres:// connection string: keep it in the vault or the environment"),
+        table: z.string().regex(/^[a-z_][a-z0-9_]*$/).default("soundcheck_ledger").describe("Made if missing"),
+        namespace,
+      })
+      .strict(),
+    z.object({ kind: z.literal("redis"), url: Ref.describe("A redis:// or rediss:// URL"), prefix: z.string().default("soundcheck:ledger:"), namespace }).strict(),
+    z.object({ kind: z.literal("s3"), ...S3Place, prefix: z.string().default("soundcheck/ledger/"), namespace }).strict(),
+  ])
+  .describe("Where the ledger is kept. Workers on more than one machine share it through postgres, redis or s3. SOUNDCHECK_LEDGER overrides it: a file path, or a postgres://, redis://, rediss:// or s3://bucket/prefix URL");
+export type LedgerStore = z.infer<typeof LedgerStore>;
+
+export const Outputs = z
+  .discriminatedUnion("kind", [z.object({ kind: z.literal("s3"), ...S3Place, prefix: z.string().default("soundcheck/runs/") }).strict()])
+  .describe("Where each run's folder (results.json, SUMMARY.md, evidence) is uploaded when the run ends. SOUNDCHECK_OUTPUTS=s3://bucket/prefix overrides it");
+export type Outputs = z.infer<typeof Outputs>;
+
 export const Master = z.object({
   version: z.literal(1),
   name: z.string(),
@@ -348,6 +384,8 @@ export const Master = z.object({
     })
     .prefault({}),
   automated: z.object({ tasks: z.array(AutomatedTask).min(1) }).optional().describe("The project's own tests, run on the checkout: unit and integration suites, type checks, linters, smoke tests"),
+  ledger: LedgerStore.default({ kind: "file" }),
+  outputs: Outputs.optional(),
 });
 
 export type Master = z.infer<typeof Master>;

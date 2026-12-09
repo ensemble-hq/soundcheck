@@ -1154,6 +1154,181 @@
       "required": [
         "tasks"
       ]
+    },
+    "ledger": {
+      "default": {
+        "kind": "file"
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "file"
+            },
+            "path": {
+              "description": "Relative to this file. Default: .soundcheck/ledger.json",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "postgres"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A postgres:// connection string: keep it in the vault or the environment"
+            },
+            "table": {
+              "default": "soundcheck_ledger",
+              "description": "Made if missing",
+              "type": "string",
+              "pattern": "^[a-z_][a-z0-9_]*$"
+            },
+            "namespace": {
+              "description": "Keeps this project's entries apart from others' in a shared store. Default: the contract's name, in lower case with dashes",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "redis"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A redis:// or rediss:// URL"
+            },
+            "prefix": {
+              "default": "soundcheck:ledger:",
+              "type": "string"
+            },
+            "namespace": {
+              "description": "Keeps this project's entries apart from others' in a shared store. Default: the contract's name, in lower case with dashes",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "s3"
+            },
+            "bucket": {
+              "type": "string",
+              "minLength": 1
+            },
+            "region": {
+              "description": "Default: AWS_REGION, else us-east-1",
+              "type": "string"
+            },
+            "endpoint": {
+              "description": "For an S3-compatible server (MinIO, R2): its URL. Default: AWS, or AWS_ENDPOINT_URL_S3",
+              "type": "string",
+              "minLength": 1
+            },
+            "accessKeyId": {
+              "description": "Default: the AWS SDK's own credential chain (env, profile, role)",
+              "type": "string",
+              "minLength": 1
+            },
+            "secretAccessKey": {
+              "type": "string",
+              "minLength": 1,
+              "description": "vault:<item>/<field>, env:<NAME>, keychain:<service>, or a plain non-secret value"
+            },
+            "prefix": {
+              "default": "soundcheck/ledger/",
+              "type": "string"
+            },
+            "namespace": {
+              "description": "Keeps this project's entries apart from others' in a shared store. Default: the contract's name, in lower case with dashes",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "bucket"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Where the ledger is kept. Workers on more than one machine share it through postgres, redis or s3. SOUNDCHECK_LEDGER overrides it: a file path, or a postgres://, redis://, rediss:// or s3://bucket/prefix URL"
+    },
+    "outputs": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "s3"
+            },
+            "bucket": {
+              "type": "string",
+              "minLength": 1
+            },
+            "region": {
+              "description": "Default: AWS_REGION, else us-east-1",
+              "type": "string"
+            },
+            "endpoint": {
+              "description": "For an S3-compatible server (MinIO, R2): its URL. Default: AWS, or AWS_ENDPOINT_URL_S3",
+              "type": "string",
+              "minLength": 1
+            },
+            "accessKeyId": {
+              "description": "Default: the AWS SDK's own credential chain (env, profile, role)",
+              "type": "string",
+              "minLength": 1
+            },
+            "secretAccessKey": {
+              "type": "string",
+              "minLength": 1,
+              "description": "vault:<item>/<field>, env:<NAME>, keychain:<service>, or a plain non-secret value"
+            },
+            "prefix": {
+              "default": "soundcheck/runs/",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bucket"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Where each run's folder (results.json, SUMMARY.md, evidence) is uploaded when the run ends. SOUNDCHECK_OUTPUTS=s3://bucket/prefix overrides it"
     }
   },
   "required": [

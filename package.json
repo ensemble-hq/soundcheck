@@ -42,13 +42,31 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@playwright/test": ">=1.50.0"
+    "@playwright/test": ">=1.50.0",
+    "@aws-sdk/client-s3": ">=3.600.0",
+    "pg": ">=8.11.0",
+    "redis": ">=5.0.0"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "3.1187.0",
     "@playwright/test": "1.63.0",
     "@types/node": "22.15.0",
+    "@types/pg": "8.23.1",
     "@types/picomatch": "4.0.3",
+    "pg": "8.23.1",
+    "redis": "6.4.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    },
+    "redis": {
+      "optional": true
+    }
   }
 }
