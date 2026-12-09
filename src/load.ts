@@ -58,8 +58,8 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
 
   const patterns = Array.isArray(master.areas) ? master.areas : [master.areas];
   const files = globSync(patterns, { cwd: dir, absolute: true }).sort();
-  // A project may use only the automated phase; otherwise it needs areas.
-  const areasNeeded = !master.automated || (master.phases ?? []).some((ph) => ph !== "automated");
+  // A project may use only automated tasks and security checks; otherwise it needs areas.
+  const areasNeeded = (!master.automated && !master.security) || (master.phases ?? []).some((ph) => ph === "e2e" || (ph === "security" && !master.security));
   if (!files.length && areasNeeded) problems.push({ file: masterFile, where: "areas", message: `no area files match ${patterns.join(", ")}` });
 
   const areas: Area[] = [];
@@ -99,12 +99,17 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
 
   // Phases and automated tasks.
   for (const [i, ph] of (m.phases ?? []).entries()) {
-    const has = ph === "automated" ? !!m.automated : areas.some((a) => a.phase === ph);
-    need(has, masterFile, `phases.${i}`, ph === "automated" ? "no `automated` tasks" : `no area has \`phase: ${ph}\`${ph === "e2e" ? " (the default)" : ""}`);
+    const has = ph === "automated" ? !!m.automated : (ph === "security" && !!m.security) || areas.some((a) => a.phase === ph);
+    need(has, masterFile, `phases.${i}`, ph === "automated" ? "no `automated` tasks" : ph === "security" ? "no `security` checks and no area has `phase: security`" : "no area has `phase: e2e` (the default)");
     need((m.phases ?? []).indexOf(ph) === i, masterFile, `phases.${i}`, `"${ph}" is listed twice`);
   }
   const root = path.resolve(dir, m.root);
-  if (m.automated) need(fs.existsSync(root) && fs.statSync(root).isDirectory(), masterFile, "root", `no folder ${m.root} (from ${rel(dir) || "."})`);
+  for (const id of ["dependencies", "secrets"] as const) {
+    const c = m.security?.[id];
+    if (c) need(fs.existsSync(path.resolve(root, c.path)), masterFile, `security.${id}.path`, `no folder ${c.path} under root`);
+  }
+  if (m.security?.dependencies) need(!(m.security.dependencies.inputs ?? ["x"]).every((g) => g.startsWith("!")), masterFile, "security.dependencies.inputs", "only excludes: add a glob that matches something");
+  if (m.automated || m.security) need(fs.existsSync(root) && fs.statSync(root).isDirectory(), masterFile, "root", `no folder ${m.root} (from ${rel(dir) || "."})`);
   const taskIds = new Set<string>();
   for (const [ti, t] of (m.automated?.tasks ?? []).entries()) {
     const at = `automated.tasks.${ti}(${t.id})`;

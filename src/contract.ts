@@ -313,6 +313,63 @@ export const AutomatedTask = z
   .strict();
 export type AutomatedTask = z.infer<typeof AutomatedTask>;
 
+const failOn = z
+  .enum(["blocker", "major", "minor", "note"])
+  .default("major")
+  .describe("Findings this severe or worse fail the check; lesser ones are filed and it passes");
+/** `true` (its defaults) or the check's settings; either way an object once loaded. */
+const on = <T extends z.ZodObject>(o: T) =>
+  z
+    .union([z.literal(true), o])
+    .transform((v): z.output<T> => (v === true ? o.parse({}) : v) as z.output<T>)
+    .optional();
+
+/**
+ * Security checks that need no model: scanners on the checkout, and plain HTTP checks against the
+ * target. Each is `true` for its defaults, or an object. Each is a unit (`security:<check>`).
+ */
+export const SecurityChecks = z
+  .object({
+    dependencies: on(
+      z
+        .object({
+          tool: z.enum(["osv-scanner", "npm-audit"]).optional().describe("Default: osv-scanner when it is installed, else npm audit when there is a package-lock.json"),
+          path: z.string().default(".").describe("Where to scan, relative to `root`"),
+          inputs: z.array(z.string()).optional().describe("Globs whose change scans again. Default: lockfiles and manifests"),
+          ignore: z.array(z.string()).default([]).describe("Advisory ids (GHSA-…, CVE-…) accepted for now: not filed"),
+          failOn,
+        })
+        .strict(),
+    ).describe("Known vulnerabilities in the project's dependencies. Cached while the lockfiles are unchanged, for `changes.ttl` (new advisories come out daily)"),
+    secrets: on(
+      z
+        .object({
+          path: z.string().default(".").describe("Where to scan, relative to `root`"),
+          ignore: z.array(z.string()).default([]).describe("Globs of files whose findings aren't filed (fixtures, test keys)"),
+          failOn,
+        })
+        .strict(),
+    ).describe("Secrets in the checkout's files, found by gitleaks (the project's .gitleaks.toml counts). Values are never read into Soundcheck: gitleaks redacts them"),
+    headers: on(
+      z
+        .object({
+          pages: z.array(z.string()).min(1).default(["/"]).describe("Paths on the target to check"),
+          failOn,
+        })
+        .strict(),
+    ).describe("The target's security headers and cookies: HTTPS, HSTS, clickjacking protection, CSP, nosniff, cookie flags"),
+    exposed: on(
+      z
+        .object({
+          paths: z.array(z.string()).default([]).describe("More paths that must not be served, on top of the built-in list (.git, .env, keys, dumps, status pages)"),
+          failOn,
+        })
+        .strict(),
+    ).describe("Files and pages the target must not serve"),
+  })
+  .strict();
+export type SecurityChecks = z.infer<typeof SecurityChecks>;
+
 /** Where in S3 (or anything that speaks its API: MinIO, R2, GCS's interop) something is kept. */
 const S3Place = {
   bucket: z.string().min(1),
@@ -384,6 +441,7 @@ export const Master = z.object({
     })
     .prefault({}),
   automated: z.object({ tasks: z.array(AutomatedTask).min(1) }).optional().describe("The project's own tests, run on the checkout: unit and integration suites, type checks, linters, smoke tests"),
+  security: SecurityChecks.optional().describe("Security checks that need no model; journeys in `phase: security` areas run after them"),
   ledger: LedgerStore.default({ kind: "file" }),
   outputs: Outputs.optional(),
 });

@@ -9,6 +9,7 @@ export { signInApp, signInIntegration } from "./signin.js";
 export { fileFinding, readFindings, type Finding, type Filed, type Severity } from "./findings.js";
 export { run, selectAreas, selectPhases, configuredPhases, kindOf, runStatus, EXIT_CODES, type RunOptions, type RunResult, type RunEvent, type RunStatus, type StepRecord, type PhaseRecord } from "./run.js";
 export { planAutomated, runTask, repoRoot, type TaskPlan, type TaskResult } from "./runners/automated.js";
+export { planSecurity, runSecurityCheck, SECURITY_CHECKS, type CheckPlan, type CheckResult, type SecurityCheckId } from "./runners/security.js";
 export { Ledger, FileLedgerStore, openLedgerStore, ledgerConfig, fingerprint, matchFiles, type LedgerEntry, type LedgerStore } from "./ledger.js";
 export { uploadRun } from "./stores/s3.js";
 export { readJunit, type JunitReport, type FailedTest } from "./junit.js";

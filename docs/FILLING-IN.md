@@ -82,6 +82,24 @@ automated:
 
 `phases: [automated, e2e, security]` sets the order (that one is the default), and `onFail: continue` runs later phases after one fails (by default a failure stops them).
 
+## Security checks that need no model
+
+```yaml
+security:
+  dependencies: true                  # osv-scanner (or npm audit) on the checkout
+  secrets: { ignore: ["test/fixtures/**"] }   # gitleaks on the checkout
+  headers: { pages: [/, /login, /app] }       # the target's headers and cookies
+  exposed: { paths: [/admin/debug, /metrics] }  # more paths that must not be served
+```
+
+- **Turn on all four** unless there's a reason not to. `true` takes a check's defaults.
+- **`dependencies`** needs osv-scanner on PATH (it reads every lockfile it knows), or `tool: npm-audit` with a package-lock.json. `ignore` takes advisory ids the team has accepted (`GHSA-…`, `CVE-…`); write down why in a comment.
+- **`secrets`** needs gitleaks on PATH. If the repository has a `.gitleaks.toml`, it counts. Put test fixtures with fake keys in `ignore` rather than turning the check off.
+- **`headers.pages`**: the sign-in page and a page behind it, as well as `/`. A target on `http://localhost` gets no HTTPS findings.
+- **`exposed.paths`**: admin, debug and metrics paths the app has that must not be public, from its routes and its server config.
+- **`failOn`** on any check (default `major`): findings this severe or worse fail it; lesser ones are filed and it passes.
+- In CI, install the scanners before the run (both have release binaries and GitHub Actions). Without one, its check is blocked, never passed.
+
 ## Area files: areas/<area>.yaml
 
 One file per area of the product. An area holds journeys; a journey is a list of steps run in order as one account (`as`). A step that fails or is blocked ends its journey. An area runs in the `e2e` phase, or with `phase: security` in the security phase: use that for isolation and access checks (an outsider trying another account's URLs, a viewer trying to edit), which run after the e2e phase.

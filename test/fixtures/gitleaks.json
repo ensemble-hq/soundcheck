@@ -1,0 +1,4 @@
+[
+ {"RuleID": "aws-access-token", "Description": "Identified a pattern that may indicate AWS credentials, risking unauthorized cloud resource access and data breaches on AWS platforms.", "StartLine": 2, "EndLine": 2, "StartColumn": 8, "EndColumn": 27, "Match": "REDACTED", "Secret": "REDACTED", "File": "src/config.ts", "Commit": "", "Entropy": 3.9, "Tags": [], "Fingerprint": "src/config.ts:aws-access-token:2"},
+ {"RuleID": "generic-api-key", "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.", "StartLine": 4, "EndLine": 4, "StartColumn": 4, "EndColumn": 53, "Match": "key: \"REDACTED\"", "Secret": "REDACTED", "File": "test/fixtures/fake-keys.ts", "Commit": "", "Entropy": 5.1, "Tags": [], "Fingerprint": "test/fixtures/fake-keys.ts:generic-api-key:4"}
+]

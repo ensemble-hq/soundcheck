@@ -33,6 +33,7 @@ import { runApi } from "./runners/api.js";
 import { planAutomated, runTask, type TaskResult } from "./runners/automated.js";
 import { runManual } from "./runners/manual.js";
 import { runScript } from "./runners/script.js";
+import { planSecurity, runSecurityCheck } from "./runners/security.js";
 import { runSpec } from "./runners/spec.js";
 import type { StepContext, StepResult } from "./runners/types.js";
 import { redact } from "./secrets.js";
@@ -44,6 +45,8 @@ export interface RunOptions {
   phases?: PhaseId[];
   /** Automated tasks to run (and the tasks they need). Alone, it means the automated phase only. */
   tasks?: string[];
+  /** Security checks to run (dependencies, secrets, headers, exposed). Alone, it means only those. */
+  checks?: string[];
   /** Run every task and journey, even those unchanged since they last passed. */
   fresh?: boolean;
   /** Carry on to the next phase after one fails. */
@@ -143,21 +146,21 @@ export interface PhaseRecord {
 
 /** The phases the contract has something for. */
 export function configuredPhases(p: Project): PhaseId[] {
-  return PHASE_ORDER.filter((ph) => (ph === "automated" ? !!p.master.automated : p.areas.some((a) => a.phase === ph)));
+  return PHASE_ORDER.filter((ph) => (ph === "automated" ? !!p.master.automated : (ph === "security" && !!p.master.security) || p.areas.some((a) => a.phase === ph)));
 }
 
 /**
  * The phases a run does, in order. `--phase` says exactly; `--task` alone means automated; area
  * options (`--wave`, `--area`, `--journey`, `--only`) alone mean the area phases.
  */
-export function selectPhases(p: Project, o: Pick<RunOptions, "phases" | "tasks" | "wave" | "areas" | "journeys" | "kinds">): PhaseId[] {
+export function selectPhases(p: Project, o: Pick<RunOptions, "phases" | "tasks" | "checks" | "wave" | "areas" | "journeys" | "kinds">): PhaseId[] {
   const have = configuredPhases(p);
   if (o.phases?.length) {
     const missing = o.phases.filter((ph) => !have.includes(ph));
     if (missing.length) throw new Error(`the contract has nothing for phase ${missing.map((m) => `"${m}"`).join(", ")}`);
     return [...new Set(o.phases)];
   }
-  if (o.tasks?.length) return ["automated"];
+  if (o.tasks?.length || o.checks?.length) return [...(o.tasks?.length ? (["automated"] as const) : []), ...(o.checks?.length ? (["security"] as const) : [])];
   const listed = (p.master.phases ?? PHASE_ORDER).filter((ph) => have.includes(ph));
   if (o.wave || o.areas?.length || o.journeys?.length || o.kinds?.length) return listed.filter((ph) => ph !== "automated");
   return listed;
@@ -198,7 +201,9 @@ export async function run(project: Project, o: RunOptions = {}): Promise<RunResu
   };
   const now = () => new Date().toISOString();
   const phases = selectPhases(project, o);
-  const areas = phases.some((ph) => ph !== "automated") ? selectAreas(project, o) : [];
+  /** Area options pick journeys; with them (or --check) a run does no journeys or checks it wasn't asked for. */
+  const areaPicked = !!(o.wave || o.areas?.length || o.journeys?.length || o.kinds?.length);
+  const areas = phases.some((ph) => ph !== "automated") && !o.checks?.length ? selectAreas(project, o) : [];
   const outputs = outputsConfig(project.master.outputs);
   const spend = new Spend(project.master.budgets);
   const records: StepRecord[] = [];
@@ -244,13 +249,14 @@ export async function run(project: Project, o: RunOptions = {}): Promise<RunResu
       log(`\n${PHASE_TITLE[phase]}`);
       emit({ type: "phase-started", phase, at: now() });
       const t0 = Date.now();
-      const recs =
-        phase === "automated"
-          ? await runAutomated(base, project, o, ledger, progress)
-          : await runAreas(base, project, areas.filter((a) => a.phase === phase), phase, o, spend, ledger, deployed, known, progress).then((r) => {
-              paused = r.paused;
-              return r.records;
-            });
+      const recs: StepRecord[] = [];
+      if (phase === "automated") recs.push(...(await runAutomated(base, project, o, ledger, progress)));
+      else {
+        if (phase === "security" && project.master.security && !areaPicked) recs.push(...(await runChecks(base, project, o, ledger, progress)));
+        const r = await runAreas(base, project, areas.filter((a) => a.phase === phase), phase, o, spend, ledger, deployed, known, progress);
+        paused = r.paused;
+        recs.push(...r.records);
+      }
       current = undefined;
       const n = (st: string) => recs.filter((r) => r.status === st).length;
       const bad = n("failed") + n("blocked");
@@ -349,6 +355,37 @@ async function runAutomated(ctx: RunContext, project: Project, o: RunOptions, le
     out.push(r);
     progress.step(r);
     log(`  ${mark(r.status)} ${task.title ?? task.id}: ${r.summary}`);
+  }
+  return out;
+}
+
+/** The security phase's checks that need no model: scanners on the checkout, HTTP checks on the target. */
+async function runChecks(ctx: RunContext, project: Project, o: RunOptions, ledger: Ledger, progress: Progress): Promise<StepRecord[]> {
+  const log = progress.log;
+  const out: StepRecord[] = [];
+  const plans = await planSecurity(project, ledger, { only: o.checks, fresh: o.fresh });
+  if (plans.length) log("  Checks");
+  for (const plan of plans) {
+    const rec = { phase: "security" as const, unit: plan.unit, recheck: recheckCommand(project, o, ["--check", plan.id]), area: "checks", journey: plan.id, step: 0, kind: "check" };
+    let r: StepRecord;
+    if (plan.cached) r = { ...rec, status: "cached", summary: `unchanged since run ${plan.cached.run} (${ago(plan.cached.at)} ago): ${plan.cached.summary}`, cachedFrom: plan.cached.run };
+    else {
+      progress.unit("security", plan.unit);
+      const dir = path.join(ctx.outDir, "checks", plan.id);
+      fs.mkdirSync(dir, { recursive: true });
+      const t0 = Date.now();
+      let res: StepResult;
+      try {
+        res = await runSecurityCheck(ctx, plan, dir);
+      } catch (e) {
+        res = { status: "failed", summary: `error: ${(e as Error).message.split("\n")[0]}` };
+      }
+      r = { ...rec, ...res, ms: Date.now() - t0 };
+      if (plan.fingerprint && (r.status === "passed" || r.status === "failed")) await ledger.record(plan.unit, { fingerprint: plan.fingerprint, status: r.status, run: ctx.run, at: new Date().toISOString(), summary: r.summary.slice(0, 300) });
+    }
+    out.push(r);
+    progress.step(r);
+    log(`    ${mark(r.status)} ${plan.id}: ${r.summary}`);
   }
   return out;
 }

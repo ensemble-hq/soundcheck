@@ -85,6 +85,8 @@ export function needs(p: Project): Need[] {
     }
     for (const ref of refs) out.push({ what: `Automated task "${t.id}": ${ref}`, probe: { ref } });
   }
+  if (m.security?.dependencies) out.push({ what: `For the dependency check: ${m.security.dependencies.tool === "npm-audit" ? "npm, and a package-lock.json" : "osv-scanner on PATH (https://google.github.io/osv-scanner/)"}${m.security.dependencies.tool ? "" : ", or npm audit with a package-lock.json"}` });
+  if (m.security?.secrets) out.push({ what: "For the secrets check: gitleaks on PATH (https://github.com/gitleaks/gitleaks)" });
   const l = m.ledger;
   if (l.kind === "postgres" || l.kind === "redis") {
     out.push({ what: `A ${l.kind} database for the ledger, shared by every machine that runs Soundcheck (${l.kind === "postgres" ? `table ${l.table}, made if missing` : `keys under ${l.prefix}`}); npm i ${l.kind === "postgres" ? "pg" : "redis"}` });

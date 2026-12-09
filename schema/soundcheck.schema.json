@@ -1155,6 +1155,177 @@
         "tasks"
       ]
     },
+    "security": {
+      "description": "Security checks that need no model; journeys in `phase: security` areas run after them",
+      "type": "object",
+      "properties": {
+        "dependencies": {
+          "description": "Known vulnerabilities in the project's dependencies. Cached while the lockfiles are unchanged, for `changes.ttl` (new advisories come out daily)",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "description": "Default: osv-scanner when it is installed, else npm audit when there is a package-lock.json",
+                  "type": "string",
+                  "enum": [
+                    "osv-scanner",
+                    "npm-audit"
+                  ]
+                },
+                "path": {
+                  "default": ".",
+                  "description": "Where to scan, relative to `root`",
+                  "type": "string"
+                },
+                "inputs": {
+                  "description": "Globs whose change scans again. Default: lockfiles and manifests",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "ignore": {
+                  "default": [],
+                  "description": "Advisory ids (GHSA-…, CVE-…) accepted for now: not filed",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "secrets": {
+          "description": "Secrets in the checkout's files, found by gitleaks (the project's .gitleaks.toml counts). Values are never read into Soundcheck: gitleaks redacts them",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "default": ".",
+                  "description": "Where to scan, relative to `root`",
+                  "type": "string"
+                },
+                "ignore": {
+                  "default": [],
+                  "description": "Globs of files whose findings aren't filed (fixtures, test keys)",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "headers": {
+          "description": "The target's security headers and cookies: HTTPS, HSTS, clickjacking protection, CSP, nosniff, cookie flags",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "pages": {
+                  "default": [
+                    "/"
+                  ],
+                  "description": "Paths on the target to check",
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "exposed": {
+          "description": "Files and pages the target must not serve",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "paths": {
+                  "default": [],
+                  "description": "More paths that must not be served, on top of the built-in list (.git, .env, keys, dumps, status pages)",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "ledger": {
       "default": {
         "kind": "file"

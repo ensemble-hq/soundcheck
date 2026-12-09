@@ -3,7 +3,7 @@
  * soundcheck check   [dir] [--setup] [--secrets]     validate the contract; write SETUP.md; test the secrets
  * soundcheck list    [dir] [--wave w] [--phase p]    what a run would do, step by step
  * soundcheck setup   [dir] [account...] [--human]    sign accounts in and save their sessions
- * soundcheck run     [dir] [--phase p,q] [--task t] [--target t] [--wave w] [--area a,b] [--journey j]
+ * soundcheck run     [dir] [--phase p,q] [--task t] [--check c] [--target t] [--wave w] [--area a,b] [--journey j]
  *                    [--only spec,explore] [--fresh] [--keep-going] [--json] [--events file] [--run id] [--ask] [--force]
  * soundcheck schema                                  print where the JSON Schemas are
  */
@@ -19,6 +19,7 @@ import { Vault } from "./secrets.js";
 import { Ledger, openLedgerStore } from "./ledger.js";
 import { load, targetOf, type Project } from "./load.js";
 import { planAutomated } from "./runners/automated.js";
+import { planSecurity } from "./runners/security.js";
 import { configuredPhases, kindOf, run, selectAreas, selectPhases, mark, EXIT_CODES, type RunEvent } from "./run.js";
 import { setup } from "./setup.js";
 
@@ -32,12 +33,13 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
   soundcheck setup [dir] [account ...] [--human] [--target <t>]
       Sign accounts in to the app and their integrations and save the sessions.
       --human opens a visible browser for sign-ins a person must do.
-  soundcheck run [dir] [--phase <automated,e2e,security>] [--task <t,u>]
+  soundcheck run [dir] [--phase <automated,e2e,security>] [--task <t,u>] [--check <c,d>]
                  [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
                  [--only <spec,explore,script,manual,api>] [--fresh] [--keep-going]
                  [--json] [--events <file>] [--run <id>] [--ask] [--force]
       Run it: the automated tasks, then e2e, then security (the configured ones, or
-      --phase in the order given). --task runs only those tasks; --area and the other
+      --phase in the order given). --task runs only those tasks, --check only those
+      security checks (dependencies, secrets, headers, exposed); --area and the other
       area options run only the area phases. A task whose inputs haven't changed since
       it passed is cached; --fresh runs it anyway. A failed phase stops the next ones
       unless --keep-going. --json prints results.json (progress goes to stderr).
@@ -57,7 +59,7 @@ function parse(argv: string[]) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task", "events"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
+      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task", "check", "events"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
   }
@@ -110,7 +112,7 @@ async function main() {
       const ns = needs(p);
       const bad = flags.secrets ? await probe(p, ns) : undefined;
       const tasks = p.master.automated?.tasks.length ?? 0;
-      console.log(`${p.master.name}: contract OK. ${tasks ? `${tasks} automated task${tasks === 1 ? "" : "s"}, ` : ""}${p.areas.length} areas, ${p.areas.reduce((n, a) => n + a.journeys.length, 0)} journeys. Phases: ${selectPhases(p, {}).join(" → ")}.`);
+      console.log(`${p.master.name}: contract OK. ${tasks ? `${tasks} automated task${tasks === 1 ? "" : "s"}, ` : ""}${p.master.security ? `security checks: ${Object.keys(p.master.security).filter((k) => p.master.security![k as keyof typeof p.master.security]).join(", ")}; ` : ""}${p.areas.length} areas, ${p.areas.reduce((n, a) => n + a.journeys.length, 0)} journeys. Phases: ${selectPhases(p, {}).join(" → ")}.`);
       if (flags.setup) {
         const f = path.join(p.dir, "SETUP.md");
         fs.writeFileSync(f, setupDoc(p, ns, bad));
@@ -126,7 +128,7 @@ async function main() {
     }
     case "list": {
       const p = loadOrExit(rest[0] ?? ".");
-      const o = { phases: phasesFlag(flags.phase), tasks: list(flags.task), wave: str("wave"), areas: list(flags.area), journeys: list(flags.journey) };
+      const o = { phases: phasesFlag(flags.phase), tasks: list(flags.task), checks: list(flags.check), wave: str("wave"), areas: list(flags.area), journeys: list(flags.journey) };
       const phases = selectPhases(p, o);
       console.log(`Phases: ${phases.join(" → ") || "none"}${configuredPhases(p).length > phases.length ? ` (configured: ${configuredPhases(p).join(", ")})` : ""}`);
       for (const ph of phases) {
@@ -138,6 +140,15 @@ async function main() {
           }
           continue;
         }
+        const areaPicked = !!(o.wave || o.areas?.length || o.journeys?.length);
+        if (ph === "security" && p.master.security && !areaPicked) {
+          console.log(`\nsecurity checks`);
+          for (const c of await planSecurity(p, await ledgerFor(p), { only: o.checks, fresh: flags.fresh === true })) {
+            const state = c.blocked ? `blocked: ${c.blocked}` : c.live ? "always runs (the target)" : c.cached ? `cached: unchanged since run ${c.cached.run}, ${ago(c.cached.at)} ago` : `runs: ${c.files} files changed or not passed yet`;
+            console.log(`  ${c.id}${c.tool ? ` (${c.tool})` : ""} [${state}]`);
+          }
+        }
+        if (o.checks?.length) continue;
         for (const a of selectAreas(p, { wave: o.wave, areas: o.areas, force: true }).filter((x) => x.phase === ph)) {
           console.log(`\n${ph === "security" ? "security " : ""}${a.id}: ${a.title}`);
           for (const j of a.journeys) {
@@ -174,6 +185,7 @@ async function main() {
       const r = await run(p, {
         phases: phasesFlag(flags.phase),
         tasks: list(flags.task),
+        checks: list(flags.check),
         fresh: flags.fresh === true,
         keepGoing: flags["keep-going"] === true,
         run: str("run"),
