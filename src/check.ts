@@ -85,6 +85,19 @@ export function needs(p: Project): Need[] {
     }
     for (const ref of refs) out.push({ what: `Automated task "${t.id}": ${ref}`, probe: { ref } });
   }
+  const l = m.ledger;
+  if (l.kind === "postgres" || l.kind === "redis") {
+    out.push({ what: `A ${l.kind} database for the ledger, shared by every machine that runs Soundcheck (${l.kind === "postgres" ? `table ${l.table}, made if missing` : `keys under ${l.prefix}`}); npm i ${l.kind === "postgres" ? "pg" : "redis"}` });
+    if (isRef(l.url)) out.push({ what: `  its URL (${l.url})`, probe: { ref: l.url } });
+  }
+  for (const [what, place] of [
+    ["the ledger", l.kind === "s3" ? l : undefined],
+    ["run folders", m.outputs],
+  ] as const) {
+    if (!place) continue;
+    out.push({ what: `S3 bucket ${place.bucket} for ${what} (prefix ${place.prefix}), with read and write access; npm i @aws-sdk/client-s3` });
+    for (const ref of [place.endpoint, place.accessKeyId, place.secretAccessKey]) if (ref && isRef(ref)) out.push({ what: `  ${ref}`, probe: { ref } });
+  }
   if (m.findings.kind === "github-issues")
     out.push({ what: `Findings go to ${m.findings.repo} issues with label "${m.findings.label}": a token that can open issues there (${m.findings.token ?? "GITHUB_TOKEN or gh"})`, probe: m.findings.token ? { ref: m.findings.token } : undefined });
   return out;

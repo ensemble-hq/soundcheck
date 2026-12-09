@@ -47,7 +47,7 @@ export interface TaskPlan {
  * The tasks a run does, in contract order, each with its fingerprint and whether it can be
  * skipped. `only` picks tasks by id; the tasks they need come along.
  */
-export function planAutomated(p: Project, ledger: Ledger | null, o: { only?: string[]; fresh?: boolean } = {}): TaskPlan[] {
+export async function planAutomated(p: Project, ledger: Ledger | null, o: { only?: string[]; fresh?: boolean } = {}): Promise<TaskPlan[]> {
   const tasks = p.master.automated?.tasks ?? [];
   const byId = new Map(tasks.map((t) => [t.id, t]));
   let pick: Set<string> | null = null;
@@ -66,6 +66,7 @@ export function planAutomated(p: Project, ledger: Ledger | null, o: { only?: str
   const always = p.master.changes.always;
   const fps = new Map<string, string>();
   const out: TaskPlan[] = [];
+  if (ledger && !o.fresh) await ledger.load(tasks.filter((t) => !pick || pick.has(t.id)).map((t) => taskUnit(t.id)));
   for (const task of tasks) {
     const unit = taskUnit(task.id);
     let fp: { hash: string; files: number } | undefined;
@@ -75,7 +76,7 @@ export function planAutomated(p: Project, ledger: Ledger | null, o: { only?: str
       fps.set(task.id, fp.hash);
     }
     if (pick && !pick.has(task.id)) continue;
-    const cached = fp && ledger && !o.fresh ? ledger.passed(unit, fp.hash) : undefined;
+    const cached = fp && ledger && !o.fresh ? await ledger.passed(unit, fp.hash) : undefined;
     out.push({ task, unit, ...(fp ? { fingerprint: fp.hash, files: fp.files } : {}), ...(cached ? { cached } : {}) });
   }
   return out;

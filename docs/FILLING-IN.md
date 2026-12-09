@@ -38,6 +38,8 @@ budgets: { modelUsd: 50 }
 findings: { kind: github-issues, repo: <org>/<repo>, label: soundcheck }
 waves:                       # optional: which areas run together, and not before when
   - { id: first, areas: [accounts, core] }
+ledger: { kind: postgres, url: env:DATABASE_URL }   # optional: default a file; or redis, s3
+outputs: { kind: s3, bucket: <bucket>, prefix: soundcheck/runs/ }   # optional: upload run folders
 ```
 
 Rules:
@@ -46,6 +48,7 @@ Rules:
 - **Accounts are made for testing.** Their email defaults to `<account>@<inbox domain>`, so every message to them can be read. Never put a person's own account here.
 - **`app.notes` is what the agents know about the product.** Use the product's own words for its nouns, so a goal like "start a Change" makes sense.
 - **Hosts:** only list hosts the app itself lives on. Integration hosts (github.com and so on) are added for the accounts that use them.
+- **`ledger` and `outputs` only matter off one machine.** Leave them out for a person or a single CI runner. When runs are spread over workers (a job queue, a workflow engine), give the ledger a `postgres`, `redis` or `s3` store so they share what passed, and `outputs` an S3 bucket so run folders don't stay on a worker. Their URLs and keys are references like any secret; the worker can set `SOUNDCHECK_LEDGER` and `SOUNDCHECK_OUTPUTS` instead.
 - **Pick the sign-in kind** from what the login page does: `password-form` (with `emailCode` if it can ask for an emailed code), `email-code` (email, then a code or link), `human-once` (a person signs in once; for sites with CAPTCHAs or hardware keys), or `none`.
 
 ## Automated tasks: the project's own tests

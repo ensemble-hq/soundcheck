@@ -17,7 +17,7 @@ soundcheck.yaml          areas/*.yaml                    soundcheck run
 - **Phases, cheapest first.** A run does `automated`, then `e2e`, then `security`: the ones the contract configures, or those `phases:` (or `--phase`) names, in that order. A phase with a failed or blocked step stops the ones after it, so a broken build never spends model time on the live site; `onFail: continue` or `--keep-going` runs them all. `--task` alone runs automated tasks; `--area`, `--journey`, `--wave` and `--only` alone run the area phases.
 - **The project's own tests, run as they are.** An automated task is a command the project already has (`npm test`, `pytest`, `go vet`), run in the repository root. Exit 0 passes, 3 is blocked, anything else fails. `report: { junit: … }` reads the tests that failed from a JUnit file; `serve` starts the app from the checkout, waits for it to answer, runs API `checks` (and the command, with `SOUNDCHECK_BASE_URL`) against it, and stops it. `needs` orders tasks: one whose needed task didn't pass is blocked.
 - **Not testing the live site again for nothing.** A journey (or its area) lists the source files it `covers`, and the target says which commit it runs: `version: { url: /api/version, json: $.commit }`, or `version: checkout` for a target that runs this checkout. A journey none of whose covered files changed at the deployed commit since it passed, within `changes.ttl` (default 24h, since a live site drifts on its own), is `cached`. Files are read from git at the deployed commit, so local edits don't count until they're deployed. No `version`, no `covers`, or a deployed commit the local repository doesn't have (`git fetch`): the journey runs.
-- **Not doing it again.** A task lists its `inputs` (globs). Its fingerprint is a hash of their contents, its own definition, the contract's `changes.always` files and the fingerprints of the tasks it needs. When that matches its last pass in the ledger (`.soundcheck/ledger.json`, or `SOUNDCHECK_LEDGER`), the task is `cached`, not run, and its result points to the run that proved it. Failures always run again. `--fresh` runs everything. A task without `inputs` always runs.
+- **Not doing it again.** A task lists its `inputs` (globs). Its fingerprint is a hash of their contents, its own definition, the contract's `changes.always` files and the fingerprints of the tasks it needs. When that matches its last pass in the ledger (`.soundcheck/ledger.json` by default; see [Shared ledger](#running-it-in-a-loop) for Postgres, Redis or S3), the task is `cached`, not run, and its result points to the run that proved it. Failures always run again. `--fresh` runs everything. A task without `inputs` always runs.
 
 - **A fixed contract, filled in from the repository.** Soundcheck doesn't crawl or guess. A person, or an AI agent that knows the project's code, fills in the contract ([docs/FILLING-IN.md](docs/FILLING-IN.md)); `soundcheck check` validates it against the [JSON Schema](schema/) and checks every cross-reference; `soundcheck run` runs it.
 - **Accounts made for testing, never people's own.** Each account has its own inbox address (a catch-all on a test domain, read through [inbox-worker/](inbox-worker/)), its passwords and TOTP seeds in a vault (1Password service account, macOS keychain, or environment), and its sessions saved by `soundcheck setup`. Sign-ins that need a person (Google, CAPTCHAs) are done once with `soundcheck setup --human`.
@@ -30,17 +30,21 @@ soundcheck.yaml          areas/*.yaml                    soundcheck run
 
 ## Running it in a loop
 
-Soundcheck never fixes, but it is built to sit inside something that does: a person, a coding agent, or a durable workflow engine (Restate, Temporal, a CI job) that loops run → fix → re-check.
+Soundcheck never fixes, but it is built to sit inside something that does: a person, a coding agent, or a durable workflow engine that loops run → fix → re-check. It has no code for any engine: Restate, Temporal, a Postgres job queue (pg-boss, Graphile Worker), BullMQ on Redis or a CI job each run it as a shell step or call it as a library.
 
-- Every result names its **unit** (`automated:<task>`, `e2e:<area>/<journey>`, `security:<area>/<journey>`) and a **`recheck`** command that runs just that unit. SUMMARY.md lists the ones to re-check after a fix.
-- `soundcheck run --json` prints results.json (phases, every step and task, failed tests from JUnit reports) and sends progress to stderr. `--run <id>` sets the run's id, so a workflow that replays a step gets the same one.
-- Re-checks are cheap: with the ledger, a re-run does only the tasks whose inputs the fix changed, and, once the fix is deployed, only the journeys that cover what it changed. A failed unit always runs again.
-- results.json says what each target ran (`deployed`), so a loop can wait for its fix to be deployed before re-checking e2e.
-- The same is a library: `run(project, { tasks, phases, run, keepGoing })` from `@ensemble-hq/soundcheck`, and `planAutomated` to see what a run would do (and what is cached) before doing it.
+- **Units and re-checks.** Every result names its **unit** (`automated:<task>`, `e2e:<area>/<journey>`, `security:<area>/<journey>`) and a **`recheck`** command that runs just that unit. SUMMARY.md lists the ones to re-check after a fix.
+- **Results while it runs.** results.json is rewritten (whole, by rename) after every step: `status` is `running` until the run ends, `updatedAt` says when it last moved, and every result so far is in `steps`. A run that died leaves what it did; one whose `updatedAt` stopped moving is dead.
+- **Events.** `--events <file>` (or `-` for stdout) writes progress as JSON lines: `run-started`, `phase-started`, `unit-started`, `step` (each result as it lands), `phase-finished`, `run-finished`, and a `heartbeat` every 15 seconds naming the unit in progress. In a worker, pass them on as the job's progress or the activity's heartbeat. As a library: `run(project, { onEvent })`.
+- **Exit codes.** `0` passed (or cached), `1` failed, `3` blocked (something couldn't run), `4` paused (the model budget ran out), `5` waiting for a person (a manual step), `2` couldn't run at all (a bad contract, an error). results.json has the same as `status` and `exitCode`.
+- **Retries.** `--run <id>` sets the run's id, so a workflow that replays a step gets the same one; running an id again counts an `attempt`. Units that passed come back `cached`; failed and unfinished ones run again.
+- **Shared ledger.** On one machine the ledger is a file. With workers on several, keep it where they all reach it: `ledger: { kind: postgres, url: env:DATABASE_URL }`, `{ kind: redis, url: env:REDIS_URL }` or `{ kind: s3, bucket: … }` in the contract, or `SOUNDCHECK_LEDGER=postgres://…` (`redis://`, `rediss://`, `s3://bucket/prefix`, or a path) for the worker. Each store keeps one entry per unit and, of two writes to one unit, the later; workers side by side lose nothing. A store that can't be reached costs the cache (everything runs), never the run. Each needs its client: `npm i pg`, `npm i redis` or `npm i @aws-sdk/client-s3`. Anything else: implement `LedgerStore` (get, put, close).
+- **Run folders off the worker.** `outputs: { kind: s3, bucket: …, prefix: … }` (or `SOUNDCHECK_OUTPUTS=s3://bucket/prefix`) uploads the run folder when the run ends, and results.json says where (`outputs`). S3-compatible servers (R2, RustFS, MinIO) work with `endpoint`.
+- **Cheap re-checks.** With the ledger, a re-run does only the tasks whose inputs the fix changed, and, once the fix is deployed, only the journeys that cover what it changed. results.json says what each target ran (`deployed`), so a loop can wait for its fix to be deployed before re-checking e2e.
+- **As a library.** `run(project, { tasks, phases, run, keepGoing, onEvent })` from `@ensemble-hq/soundcheck` returns the records, `status` and `attempt`; `planAutomated` shows what a run would do (and what is cached) before doing it.
 
 ```ts
 // One loop turn in a workflow engine (each call journaled as one durable step).
-const first = await ctx.run("soundcheck", () => sh("npx soundcheck run --json --run " + id));
+const first = await ctx.run("soundcheck", () => sh(`npx soundcheck run --json --run ${id}`));
 for (const unit of failedUnits(first)) {
   await ctx.run(`fix ${unit.unit}`, () => fixWithAgent(unit));          // your fixer, not Soundcheck
   await ctx.run(`recheck ${unit.unit}`, () => sh(unit.recheck + " --json"));
@@ -90,9 +94,9 @@ Traces are off in specs run by Soundcheck (a trace records typed secrets).
 | `soundcheck check [dir] [--setup] [--secrets]` | Validate the contract; write SETUP.md; check each secret can be read |
 | `soundcheck list [dir] [--phase p] [--wave w] [--area a]` | Show the run plan, and which tasks are cached |
 | `soundcheck setup [dir] [account...] [--human]` | Sign accounts in and save their sessions |
-| `soundcheck run [dir] [--phase p,q] [--task t,u] [--target t] [--wave w] [--area a,b] [--journey j] [--only kinds] [--fresh] [--keep-going] [--json] [--run id] [--ask] [--force]` | Run; `--fresh` ignores the ledger; `--keep-going` runs later phases after one fails; `--json` prints results.json; `--ask` asks manual checklists in the terminal; `--force` runs a wave before its `notBefore` |
+| `soundcheck run [dir] [--phase p,q] [--task t,u] [--target t] [--wave w] [--area a,b] [--journey j] [--only kinds] [--fresh] [--keep-going] [--json] [--events file] [--run id] [--ask] [--force]` | Run; `--fresh` ignores the ledger; `--keep-going` runs later phases after one fails; `--json` prints results.json; `--events` writes progress as JSON lines; `--ask` asks manual checklists in the terminal; `--force` runs a wave before its `notBefore` |
 
-Environment: `SOUNDCHECK_STATE_DIR` (saved sessions, default `~/.soundcheck/<project>`, mode 0700: keep it on an encrypted disk), `SOUNDCHECK_OUT` (evidence, default `.soundcheck/runs/<run>`), `SOUNDCHECK_LEDGER` (what passed on which inputs, default `.soundcheck/ledger.json`: keep it in a CI cache to skip unchanged tasks there too), `SOUNDCHECK_HEADED=1` (show the browsers).
+Environment: `SOUNDCHECK_STATE_DIR` (saved sessions, default `~/.soundcheck/<project>`, mode 0700: keep it on an encrypted disk), `SOUNDCHECK_OUT` (evidence, default `.soundcheck/runs/<run>`), `SOUNDCHECK_LEDGER` (what passed on which inputs: a path, default `.soundcheck/ledger.json`, or a `postgres://`, `redis://`, `rediss://` or `s3://bucket/prefix` URL shared by every worker), `SOUNDCHECK_OUTPUTS` (`s3://bucket/prefix` to upload each run folder to), `SOUNDCHECK_HEADED=1` (show the browsers).
 
 ## Rules Soundcheck keeps
 
@@ -107,7 +111,7 @@ Environment: `SOUNDCHECK_STATE_DIR` (saved sessions, default `~/.soundcheck/<pro
 - `src/load.ts`, `src/check.ts`: loading, cross-checks, SETUP.md
 - `src/run.ts`: phases, gating, results.json and SUMMARY.md
 - `src/runners/`: `automated` (the automated phase), and the step kinds `spec`, `explore`, `script`, `manual`, `api`
-- `src/ledger.ts`, `src/changes.ts`, `src/junit.ts`: fingerprints and the ledger; what changed on a target for a journey; JUnit reports
+- `src/ledger.ts`, `src/stores/`, `src/changes.ts`, `src/junit.ts`: fingerprints and the ledger; its Postgres, Redis and S3 stores, and run-folder uploads; what changed on a target for a journey; JUnit reports
 - `src/checks.ts`, `src/conditions.ts`, `src/pageview.ts`: typed checks, page conditions, the agent's page view
 - `src/steps.ts`, `src/judge.ts`: step outputs and inputs; the independent judge
 - `src/models/`: model plugins
@@ -117,4 +121,15 @@ Environment: `SOUNDCHECK_STATE_DIR` (saved sessions, default `~/.soundcheck/<pro
 
 ```sh
 npm install && npm run build && npm test
+```
+
+The ledger stores' tests run against real servers when they are given, and are skipped otherwise:
+
+```sh
+docker run -d --rm -p 55432:5432 -e POSTGRES_PASSWORD=sc postgres:17-alpine
+docker run -d --rm -p 56379:6379 redis:8-alpine
+docker run -d --rm -p 59000:9000 -e RUSTFS_ACCESS_KEY=scadmin -e RUSTFS_SECRET_KEY=scsecret123 rustfs/rustfs   # then make bucket sc-test
+SOUNDCHECK_TEST_POSTGRES=postgres://postgres:sc@127.0.0.1:55432/postgres \
+SOUNDCHECK_TEST_REDIS=redis://127.0.0.1:56379 \
+SOUNDCHECK_TEST_S3=http://scadmin:scsecret123@127.0.0.1:59000/sc-test npm test
 ```

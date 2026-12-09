@@ -4,7 +4,7 @@
  * soundcheck list    [dir] [--wave w] [--phase p]    what a run would do, step by step
  * soundcheck setup   [dir] [account...] [--human]    sign accounts in and save their sessions
  * soundcheck run     [dir] [--phase p,q] [--task t] [--target t] [--wave w] [--area a,b] [--journey j]
- *                    [--only spec,explore] [--fresh] [--keep-going] [--json] [--run id] [--ask] [--force]
+ *                    [--only spec,explore] [--fresh] [--keep-going] [--json] [--events file] [--run id] [--ask] [--force]
  * soundcheck schema                                  print where the JSON Schemas are
  */
 import fs from "node:fs";
@@ -16,10 +16,10 @@ import { ago, coversOf, deployedVersion, planJourney, type Deployed } from "./ch
 import type { RunContext } from "./context.js";
 import { PhaseId, type Area, type Journey, type StepKind } from "./contract.js";
 import { Vault } from "./secrets.js";
-import { Ledger, ledgerPath } from "./ledger.js";
+import { Ledger, openLedgerStore } from "./ledger.js";
 import { load, targetOf, type Project } from "./load.js";
 import { planAutomated } from "./runners/automated.js";
-import { configuredPhases, kindOf, run, selectAreas, selectPhases, mark } from "./run.js";
+import { configuredPhases, kindOf, run, selectAreas, selectPhases, mark, EXIT_CODES, type RunEvent } from "./run.js";
 import { setup } from "./setup.js";
 
 const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the project fills in.
@@ -35,13 +35,17 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
   soundcheck run [dir] [--phase <automated,e2e,security>] [--task <t,u>]
                  [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
                  [--only <spec,explore,script,manual,api>] [--fresh] [--keep-going]
-                 [--json] [--run <id>] [--ask] [--force]
+                 [--json] [--events <file>] [--run <id>] [--ask] [--force]
       Run it: the automated tasks, then e2e, then security (the configured ones, or
       --phase in the order given). --task runs only those tasks; --area and the other
       area options run only the area phases. A task whose inputs haven't changed since
       it passed is cached; --fresh runs it anyway. A failed phase stops the next ones
       unless --keep-going. --json prints results.json (progress goes to stderr).
-      Evidence and SUMMARY.md go in <dir>/.soundcheck/runs/<run>.
+      --events writes progress as JSON lines to a file (- for stdout), with a
+      heartbeat every 15s. Evidence and SUMMARY.md go in <dir>/.soundcheck/runs/<run>;
+      results.json is rewritten after every step.
+      Exit code: 0 passed, 1 failed, 3 blocked, 4 paused (budget), 5 waiting for a
+      person, 2 couldn't run (a bad contract, an error).
 
 dir defaults to the current directory. https://github.com/ensemble-hq/soundcheck`;
 
@@ -53,7 +57,7 @@ function parse(argv: string[]) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
+      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task", "events"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
   }
@@ -63,6 +67,8 @@ function parse(argv: string[]) {
 /** What each target runs, found once, for `list`. */
 const deployedFor = new Map<string, Promise<Deployed>>();
 let listVault: Vault | undefined;
+let listLedger: Ledger | undefined;
+const ledgerFor = async (p: Project) => (listLedger ??= new Ledger(await openLedgerStore(p, (listVault ??= new Vault(p.master.vault))), (l) => console.error(l.trim())));
 
 /** For `list`: whether a journey would run, and why, without making a run folder. */
 async function journeyState(p: Project, phase: string, a: Area, j: Journey, target: string | undefined, fresh: boolean): Promise<string> {
@@ -71,7 +77,7 @@ async function journeyState(p: Project, phase: string, a: Area, j: Journey, targ
   const vault = (listVault ??= new Vault(p.master.vault));
   const ctx = { project: p, vault, inbox: null, run: "list", stateDir: "", outDir: "", target: t } as RunContext;
   if (!deployedFor.has(t.key)) deployedFor.set(t.key, deployedVersion(ctx));
-  const plan = planJourney(ctx, phase, a, j, await deployedFor.get(t.key)!, new Ledger(ledgerPath(p.dir)), fresh);
+  const plan = await planJourney(ctx, phase, a, j, await deployedFor.get(t.key)!, await ledgerFor(p), fresh);
   if (plan.cached) return `cached: unchanged since run ${plan.cached.run}, ${ago(plan.cached.at)} ago`;
   return plan.why ? `runs: ${plan.why}` : `runs: no pass on its ${plan.files} covered file${plan.files === 1 ? "" : "s"} as they are now, within ${p.master.changes.ttl}`;
 }
@@ -126,7 +132,7 @@ async function main() {
       for (const ph of phases) {
         if (ph === "automated") {
           console.log(`\nautomated: the project's own tests (in ${path.relative(process.cwd(), path.resolve(p.dir, p.master.root)) || "."})`);
-          for (const t of planAutomated(p, new Ledger(ledgerPath(p.dir)), { only: o.tasks, fresh: flags.fresh === true })) {
+          for (const t of await planAutomated(p, await ledgerFor(p), { only: o.tasks, fresh: flags.fresh === true })) {
             const state = !t.fingerprint ? "always runs" : t.cached ? `cached: unchanged since run ${t.cached.run}` : `runs: ${t.files} input files changed or not passed yet`;
             console.log(`  ${t.task.id}${t.task.needs?.length ? ` (needs ${t.task.needs.join(", ")})` : ""}: ${(t.task.run ?? `serve ${t.task.serve?.run}`).split("\n")[0].slice(0, 80)} [${state}]`);
           }
@@ -145,6 +151,7 @@ async function main() {
           }
         }
       }
+      await listLedger?.close();
       return;
     }
     case "setup": {
@@ -159,6 +166,11 @@ async function main() {
       const p = loadOrExit(rest[0] ?? ".");
       const kinds = list(flags.only) as StepKind[] | undefined;
       const json = flags.json === true;
+      const events = flags.events;
+      if (events === true) throw new Error("--events needs a file, or - for stdout");
+      if (events === "-" && json) throw new Error("--events - and --json both want stdout: give --events a file");
+      const fd = events === undefined ? null : events === "-" ? 1 : fs.openSync(events, "a");
+      const onEvent = fd === null ? undefined : (e: RunEvent) => fs.writeSync(fd, JSON.stringify(e) + "\n");
       const r = await run(p, {
         phases: phasesFlag(flags.phase),
         tasks: list(flags.task),
@@ -172,8 +184,10 @@ async function main() {
         kinds,
         ask: flags.ask === true,
         force: flags.force === true,
-        ...(json ? { log: (l: string) => console.error(l) } : {}),
+        ...(json || events === "-" ? { log: (l: string) => console.error(l) } : {}),
+        ...(onEvent ? { onEvent } : {}),
       });
+      if (fd !== null && fd !== 1) fs.closeSync(fd);
       const by = (s: string) => r.records.filter((x) => x.status === s).length;
       if (json) process.stdout.write(fs.readFileSync(path.join(r.ctx.outDir, "results.json"), "utf8"));
       else {
@@ -181,8 +195,9 @@ async function main() {
         const skippedPhases = r.phases.filter((ph) => ph.status === "skipped" && ph.summary !== "nothing selected");
         if (skippedPhases.length) console.log(`Not run: ${skippedPhases.map((ph) => `${ph.id} (${ph.summary})`).join(", ")}`);
         console.log(`Summary: ${path.join(r.ctx.outDir, "SUMMARY.md")}`);
+        if (r.status !== "passed") console.log(`Result: ${r.status} (exit ${EXIT_CODES[r.status]})`);
       }
-      process.exit(by("failed") ? 1 : 0);
+      process.exit(EXIT_CODES[r.status]);
     }
     case "schema": {
       const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "schema");
@@ -201,7 +216,8 @@ async function main() {
   }
 }
 
+// 2: couldn't do it at all. A run's own outcomes have their own codes (EXIT_CODES).
 main().catch((e) => {
   console.error((e as Error).message);
-  process.exit(1);
+  process.exit(2);
 });

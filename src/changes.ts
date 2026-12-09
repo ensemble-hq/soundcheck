@@ -119,7 +119,7 @@ export interface JourneyPlan {
 const ttlMs = (d: string) => Number(d.slice(0, -1)) * ({ m: 60_000, h: 3_600_000, d: 86_400_000 }[d.slice(-1)] ?? 3_600_000);
 
 /** Whether a journey can be skipped on this target. */
-export function planJourney(ctx: RunContext, phase: string, area: Area, journey: Journey, deployed: Deployed, ledger: Ledger | null, fresh = false): JourneyPlan {
+export async function planJourney(ctx: RunContext, phase: string, area: Area, journey: Journey, deployed: Deployed, ledger: Ledger | null, fresh = false): Promise<JourneyPlan> {
   const covers = coversOf(area, journey);
   if (!covers.length) return { why: "no `covers`" };
   if (deployed.mode === "none") return { why: deployed.why };
@@ -135,7 +135,7 @@ export function planJourney(ctx: RunContext, phase: string, area: Area, journey:
   const definition = { journey, areaCovers: area.covers ?? [], phase, target: { key: ctx.target.key, url: ctx.target.url }, app: m.app, mode: deployed.mode };
   const fingerprint = hashOf(definition, [], files);
   const unit = journeyUnit(phase, area, journey);
-  const last = ledger && !fresh ? ledger.passed(unit, fingerprint) : undefined;
+  const last = ledger && !fresh ? await ledger.passed(unit, fingerprint) : undefined;
   const fresh_ = last && Date.now() - Date.parse(last.at) < ttlMs(m.changes.ttl) ? last : undefined;
   return { fingerprint, files: files.length, ...(fresh_ ? { cached: fresh_ } : {}) };
 }
