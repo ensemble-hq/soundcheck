@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Model } from "../src/contract.js";
 import { aiSdkModel } from "../src/models/ai-sdk.js";
 import type { Vault } from "../src/secrets.js";
-import { Spend } from "../src/spend.js";
+import { Spend, shortCount } from "../src/spend.js";
 import { serve } from "./helpers.js";
 
 const vault = {} as Vault;
@@ -125,4 +125,25 @@ test("openai-compatible: tool results as text, their screenshots after them, rea
   } finally {
     await srv.close();
   }
+});
+
+test("spend: what a step used is the difference, by kind and by model", () => {
+  const spend = new Spend({ exploreMinutes: 15, exploreActions: 120, pageChars: 24000, stopAt: 0.8 });
+  const a = Model.parse({ provider: "anthropic", model: "a" });
+  const b = Model.parse({ provider: "openai-compatible", model: "b" });
+  spend.add(a, { inputTokens: 10, outputTokens: 1 });
+  const before = spend.snapshot();
+  assert.equal(spend.since(before), undefined);
+  spend.add(a, { inputTokens: 5, outputTokens: 2, cacheReadTokens: 100, cacheWriteTokens: 7 });
+  spend.add(b, { inputTokens: 3, outputTokens: 4 });
+  assert.deepEqual(spend.since(before), {
+    total: 121,
+    input: 8,
+    output: 6,
+    cacheRead: 100,
+    cacheWrite: 7,
+    byModel: { "anthropic/a": { total: 114, input: 5, output: 2, cacheRead: 100, cacheWrite: 7 }, "openai-compatible/b": { total: 7, input: 3, output: 4, cacheRead: 0, cacheWrite: 0 } },
+  });
+  assert.equal(spend.tokens, 132);
+  assert.deepEqual([950, 1234, 12_345, 999_499, 1_234_567].map(shortCount), ["950", "1.2k", "12k", "999k", "1.2M"]);
 });
