@@ -66,6 +66,10 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "health": {
+            "description": "A path (or a URL on an allowed host) that answers when the app is up, checked before a run spends anything. Default: the target's URL. Any answer below 500 counts as up",
+            "type": "string"
           }
         },
         "required": [
@@ -1583,6 +1587,102 @@
         }
       ],
       "description": "Where each run's folder (results.json, SUMMARY.md, evidence) is uploaded when the run ends. SOUNDCHECK_OUTPUTS=s3://bucket/prefix overrides it"
+    },
+    "preflight": {
+      "default": {},
+      "anyOf": [
+        {
+          "type": "boolean",
+          "const": false,
+          "description": "No preflight: every unit finds out for itself"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "default": "renew",
+              "description": "renew: an account whose saved session no longer works is signed in again (password-form and email-code sign-ins) before anything runs; check: its journeys are blocked instead; off: sessions aren't checked",
+              "type": "string",
+              "enum": [
+                "renew",
+                "check",
+                "off"
+              ]
+            },
+            "sessionPath": {
+              "description": "A path only a signed-in account can open (it sends anyone else to the sign-in page), to tell a working session. Default: the target's root",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "Checks made before a run spends model tokens or browser time; a problem blocks only the journeys and checks that depend on it"
+    },
+    "accessibility": {
+      "description": "Accessibility checks (axe-core) on the app's pages that explore and spec steps visit; needs the axe-core package",
+      "anyOf": [
+        {
+          "type": "boolean",
+          "const": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tags": {
+              "default": [
+                "wcag2a",
+                "wcag2aa",
+                "wcag21a",
+                "wcag21aa",
+                "wcag22aa"
+              ],
+              "description": "The axe-core rule tags to check: wcag2a, wcag2aa, wcag21aa, wcag22aa, best-practice, …",
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "disable": {
+              "default": [],
+              "description": "axe-core rule ids not to check, like color-contrast",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "exclude": {
+              "default": [],
+              "description": "CSS selectors of parts of pages to leave out, like a third-party widget",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pages": {
+              "default": 50,
+              "description": "The most pages one run checks",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "failOn": {
+              "default": "never",
+              "description": "Issues this severe or worse fail the step that found them. Default: never (they are filed as findings, and the step stands on its own checks)",
+              "type": "string",
+              "enum": [
+                "blocker",
+                "major",
+                "minor",
+                "note",
+                "never"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     }
   },
   "required": [

@@ -42,8 +42,9 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@playwright/test": ">=1.50.0",
     "@aws-sdk/client-s3": ">=3.600.0",
+    "@playwright/test": ">=1.50.0",
+    "axe-core": ">=4.8.0",
     "pg": ">=8.11.0",
     "redis": ">=5.0.0"
   },
@@ -53,6 +54,7 @@
     "@types/node": "22.15.0",
     "@types/pg": "8.23.1",
     "@types/picomatch": "4.0.3",
+    "axe-core": "4.14.1",
     "pg": "8.23.1",
     "redis": "6.4.0",
     "tsx": "4.23.15",
@@ -60,6 +62,9 @@
   },
   "peerDependenciesMeta": {
     "@aws-sdk/client-s3": {
+      "optional": true
+    },
+    "axe-core": {
       "optional": true
     },
     "pg": {

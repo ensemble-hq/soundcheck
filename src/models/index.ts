@@ -14,6 +14,9 @@ export function useModel(f: Factory | null): void {
   override = f;
 }
 
+/** Whether models come from `useModel` (so the contract's keys aren't used). */
+export const modelOverridden = () => override !== null;
+
 /** The plugin for a key of the contract's `models`. */
 export async function modelFor(ctx: RunContext, key: string): Promise<ModelPlugin> {
   const cfg = ctx.project.master.models[key];
