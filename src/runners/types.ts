@@ -17,7 +17,8 @@ export interface StepContext {
   inputs?: Record<string, string>;
 }
 
-export type Status = "passed" | "failed" | "blocked" | "waiting" | "skipped";
+/** `cached`: not run, because what it depends on is unchanged since it last passed. */
+export type Status = "passed" | "failed" | "blocked" | "waiting" | "skipped" | "cached";
 
 export interface StepResult {
   status: Status;

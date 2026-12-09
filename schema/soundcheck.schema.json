@@ -808,6 +808,303 @@
           }
         }
       ]
+    },
+    "root": {
+      "default": ".",
+      "description": "The repository's root, relative to this file: where automated tasks run and their `inputs` start",
+      "type": "string"
+    },
+    "phases": {
+      "description": "The phases a run does, in this order. Default: the configured ones, in the order automated, e2e, security",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "automated",
+          "e2e",
+          "security"
+        ]
+      }
+    },
+    "onFail": {
+      "default": "stop",
+      "description": "stop: a phase with a failed or blocked step or task stops the phases after it",
+      "type": "string",
+      "enum": [
+        "stop",
+        "continue"
+      ]
+    },
+    "changes": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "always": {
+          "default": [],
+          "description": "Globs whose change runs every automated task again (lockfiles, shared config)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "automated": {
+      "description": "The project's own tests, run on the checkout: unit and integration suites, type checks, linters, smoke tests",
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]*$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "run": {
+                "description": "The command, run with sh in the repository root (or `cwd`). Exit 0 passes, 3 is blocked, anything else fails",
+                "type": "string"
+              },
+              "cwd": {
+                "description": "Where to run it, relative to the repository root",
+                "type": "string"
+              },
+              "timeout": {
+                "default": "15m",
+                "type": "string",
+                "pattern": "^\\d+[smh]$"
+              },
+              "env": {
+                "description": "Values may be references (vault:, env:, keychain:), resolved when the task runs",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "inputs": {
+                "description": "Globs (from the repository root; `!` excludes) of the files this task depends on. When none of them changed since it last passed, the task is not run again. Without inputs it always runs",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cache": {
+                "default": true,
+                "description": "false: always run, even when the inputs are unchanged (for a task that makes files later tasks need, like a build)",
+                "type": "boolean"
+              },
+              "needs": {
+                "description": "Earlier tasks that must pass first; if one doesn't, this one is blocked",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]*$"
+                }
+              },
+              "report": {
+                "description": "Read per-test results from a report the command writes",
+                "type": "object",
+                "properties": {
+                  "junit": {
+                    "type": "string",
+                    "description": "A JUnit XML file the command writes, relative to the repository root"
+                  }
+                },
+                "required": [
+                  "junit"
+                ],
+                "additionalProperties": false
+              },
+              "serve": {
+                "description": "For a smoke test: start the app from the checkout, then run `checks` (and `run`, with SOUNDCHECK_BASE_URL) against it",
+                "type": "object",
+                "properties": {
+                  "run": {
+                    "type": "string",
+                    "description": "Starts the app (npm start, docker compose up …); stopped when the task ends"
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Where it answers, like http://localhost:3000"
+                  },
+                  "ready": {
+                    "default": "/",
+                    "description": "A path (or URL) polled until it answers 2xx or 3xx",
+                    "type": "string"
+                  },
+                  "within": {
+                    "default": "60s",
+                    "type": "string",
+                    "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                  },
+                  "env": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "run",
+                  "url"
+                ],
+                "additionalProperties": false
+              },
+              "checks": {
+                "description": "API checks against the served app (needs `serve`)",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "api": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "A path on the target, or a full URL on an allowed host"
+                        },
+                        "method": {
+                          "default": "GET",
+                          "type": "string",
+                          "enum": [
+                            "GET",
+                            "POST",
+                            "PUT",
+                            "PATCH",
+                            "DELETE",
+                            "HEAD"
+                          ]
+                        },
+                        "token": {
+                          "description": "The token, by reference (vault:<item>/<field>, env:<NAME>, keychain:<service>), sent as `Authorization: Bearer <token>`",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "tokenHeader": {
+                          "description": "Send the token, as it is, in this header instead",
+                          "type": "string"
+                        },
+                        "headers": {
+                          "description": "Values may be references, resolved when the call is made",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "body": {
+                          "description": "Sent as JSON"
+                        },
+                        "status": {
+                          "description": "The status, or statuses, to accept. Default: any 2xx",
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            }
+                          ]
+                        },
+                        "json": {
+                          "description": "JSON paths in the answer, and what each must be: { \"$.items[0].state\": \"ready\", \"$.items.length\": 2, \"$.id\": { exists: true } }",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "matches": {
+                                    "type": "string",
+                                    "description": "A regular expression the value (as text) matches"
+                                  }
+                                },
+                                "required": [
+                                  "matches"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "exists": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "exists"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "within": {
+                      "description": "Poll until true, for at most this long (30s, 2m). Default: check once",
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                    }
+                  },
+                  "required": [
+                    "api"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "tasks"
+      ]
     }
   },
   "required": [

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
  * soundcheck check   [dir] [--setup] [--secrets]     validate the contract; write SETUP.md; test the secrets
- * soundcheck list    [dir] [--wave w]                what a run would do, step by step
+ * soundcheck list    [dir] [--wave w] [--phase p]    what a run would do, step by step
  * soundcheck setup   [dir] [account...] [--human]    sign accounts in and save their sessions
- * soundcheck run     [dir] [--target t] [--wave w] [--area a,b] [--journey j] [--only spec,explore] [--ask] [--force]
+ * soundcheck run     [dir] [--phase p,q] [--task t] [--target t] [--wave w] [--area a,b] [--journey j]
+ *                    [--only spec,explore] [--fresh] [--keep-going] [--json] [--run id] [--ask] [--force]
  * soundcheck schema                                  print where the JSON Schemas are
  */
 import fs from "node:fs";
@@ -11,9 +12,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { needs, probe, setupDoc } from "./check.js";
 import { makeContext } from "./context.js";
-import type { StepKind } from "./contract.js";
+import { PhaseId, type StepKind } from "./contract.js";
+import { Ledger, ledgerPath } from "./ledger.js";
 import { load, type Project } from "./load.js";
-import { kindOf, run, selectAreas, mark } from "./run.js";
+import { planAutomated } from "./runners/automated.js";
+import { configuredPhases, kindOf, run, selectAreas, selectPhases, mark } from "./run.js";
 import { setup } from "./setup.js";
 
 const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the project fills in.
@@ -21,14 +24,21 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
   soundcheck check [dir] [--setup] [--secrets]
       Validate soundcheck.yaml and its area files. --setup writes SETUP.md, the list of
       accounts, vault items and keys to create. --secrets checks each one can be read.
-  soundcheck list [dir] [--wave <id>] [--area <a,b>]
-      Show what a run would do.
+  soundcheck list [dir] [--phase <p,q>] [--wave <id>] [--area <a,b>]
+      Show what a run would do, and which automated tasks are unchanged since they passed.
   soundcheck setup [dir] [account ...] [--human] [--target <t>]
       Sign accounts in to the app and their integrations and save the sessions.
       --human opens a visible browser for sign-ins a person must do.
-  soundcheck run [dir] [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
-                 [--only <spec,explore,script,manual,api>] [--ask] [--force]
-      Run it. Evidence and SUMMARY.md go in <dir>/.soundcheck/runs/<run>.
+  soundcheck run [dir] [--phase <automated,e2e,security>] [--task <t,u>]
+                 [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
+                 [--only <spec,explore,script,manual,api>] [--fresh] [--keep-going]
+                 [--json] [--run <id>] [--ask] [--force]
+      Run it: the automated tasks, then e2e, then security (the configured ones, or
+      --phase in the order given). --task runs only those tasks; --area and the other
+      area options run only the area phases. A task whose inputs haven't changed since
+      it passed is cached; --fresh runs it anyway. A failed phase stops the next ones
+      unless --keep-going. --json prints results.json (progress goes to stderr).
+      Evidence and SUMMARY.md go in <dir>/.soundcheck/runs/<run>.
 
 dir defaults to the current directory. https://github.com/ensemble-hq/soundcheck`;
 
@@ -40,12 +50,18 @@ function parse(argv: string[]) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["target", "wave", "area", "journey", "only", "run"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
+      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
   }
   return { flags, rest };
 }
+
+const phasesFlag = (v: string | true | undefined) => {
+  const l = list(v);
+  for (const ph of l ?? []) if (!PhaseId.safeParse(ph).success) throw new Error(`no phase "${ph}": automated, e2e or security`);
+  return l as PhaseId[] | undefined;
+};
 
 const list = (v: string | true | undefined) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined);
 
@@ -68,7 +84,8 @@ async function main() {
       const p = loadOrExit(rest[0] ?? ".");
       const ns = needs(p);
       const bad = flags.secrets ? await probe(p, ns) : undefined;
-      console.log(`${p.master.name}: contract OK. ${p.areas.length} areas, ${p.areas.reduce((n, a) => n + a.journeys.length, 0)} journeys.`);
+      const tasks = p.master.automated?.tasks.length ?? 0;
+      console.log(`${p.master.name}: contract OK. ${tasks ? `${tasks} automated task${tasks === 1 ? "" : "s"}, ` : ""}${p.areas.length} areas, ${p.areas.reduce((n, a) => n + a.journeys.length, 0)} journeys. Phases: ${selectPhases(p, {}).join(" → ")}.`);
       if (flags.setup) {
         const f = path.join(p.dir, "SETUP.md");
         fs.writeFileSync(f, setupDoc(p, ns, bad));
@@ -84,15 +101,28 @@ async function main() {
     }
     case "list": {
       const p = loadOrExit(rest[0] ?? ".");
-      for (const a of selectAreas(p, { wave: str("wave"), areas: list(flags.area), force: true })) {
-        console.log(`\n${a.id}: ${a.title}`);
-        for (const j of a.journeys) {
-          console.log(`  ${j.id}${j.as ? ` (as ${j.as})` : ""}${j.onDemand ? " [on demand: --journey " + j.id + "]" : ""}${j.title ? `: ${j.title}` : ""}`);
-          j.steps.forEach((s, i) => {
-            const k = kindOf(s);
-            const what = "spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : "api" in s ? `${s.api.method} ${s.api.url}` : `${s.manual.checklist.length} checks for ${s.manual.who}`;
-            console.log(`    ${i + 1}. ${k}: ${what.split("\n")[0].slice(0, 100)}`);
-          });
+      const o = { phases: phasesFlag(flags.phase), tasks: list(flags.task), wave: str("wave"), areas: list(flags.area), journeys: list(flags.journey) };
+      const phases = selectPhases(p, o);
+      console.log(`Phases: ${phases.join(" → ") || "none"}${configuredPhases(p).length > phases.length ? ` (configured: ${configuredPhases(p).join(", ")})` : ""}`);
+      for (const ph of phases) {
+        if (ph === "automated") {
+          console.log(`\nautomated: the project's own tests (in ${path.relative(process.cwd(), path.resolve(p.dir, p.master.root)) || "."})`);
+          for (const t of planAutomated(p, new Ledger(ledgerPath(p.dir)), { only: o.tasks, fresh: flags.fresh === true })) {
+            const state = !t.fingerprint ? "always runs" : t.cached ? `cached: unchanged since run ${t.cached.run}` : `runs: ${t.files} input files changed or not passed yet`;
+            console.log(`  ${t.task.id}${t.task.needs?.length ? ` (needs ${t.task.needs.join(", ")})` : ""}: ${(t.task.run ?? `serve ${t.task.serve?.run}`).split("\n")[0].slice(0, 80)} [${state}]`);
+          }
+          continue;
+        }
+        for (const a of selectAreas(p, { wave: o.wave, areas: o.areas, force: true }).filter((x) => x.phase === ph)) {
+          console.log(`\n${ph === "security" ? "security " : ""}${a.id}: ${a.title}`);
+          for (const j of a.journeys) {
+            console.log(`  ${j.id}${j.as ? ` (as ${j.as})` : ""}${j.onDemand ? " [on demand: --journey " + j.id + "]" : ""}${j.title ? `: ${j.title}` : ""}`);
+            j.steps.forEach((s, i) => {
+              const k = kindOf(s);
+              const what = "spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : "api" in s ? `${s.api.method} ${s.api.url}` : `${s.manual.checklist.length} checks for ${s.manual.who}`;
+              console.log(`    ${i + 1}. ${k}: ${what.split("\n")[0].slice(0, 100)}`);
+            });
+          }
         }
       }
       return;
@@ -108,10 +138,30 @@ async function main() {
     case "run": {
       const p = loadOrExit(rest[0] ?? ".");
       const kinds = list(flags.only) as StepKind[] | undefined;
-      const r = await run(p, { target: str("target"), wave: str("wave"), areas: list(flags.area), journeys: list(flags.journey), kinds, ask: flags.ask === true, force: flags.force === true });
+      const json = flags.json === true;
+      const r = await run(p, {
+        phases: phasesFlag(flags.phase),
+        tasks: list(flags.task),
+        fresh: flags.fresh === true,
+        keepGoing: flags["keep-going"] === true,
+        run: str("run"),
+        target: str("target"),
+        wave: str("wave"),
+        areas: list(flags.area),
+        journeys: list(flags.journey),
+        kinds,
+        ask: flags.ask === true,
+        force: flags.force === true,
+        ...(json ? { log: (l: string) => console.error(l) } : {}),
+      });
       const by = (s: string) => r.records.filter((x) => x.status === s).length;
-      console.log(`\n${mark("passed")} ${by("passed")}  ${mark("failed")} ${by("failed")}  ${mark("blocked")} ${by("blocked")}  ${mark("waiting")} ${by("waiting")}  ${mark("skipped")} ${by("skipped")}${r.paused ? `\nPaused: ${r.paused}` : ""}`);
-      console.log(`Summary: ${path.join(r.ctx.outDir, "SUMMARY.md")}`);
+      if (json) process.stdout.write(fs.readFileSync(path.join(r.ctx.outDir, "results.json"), "utf8"));
+      else {
+        console.log(`\n${mark("passed")} ${by("passed")}  ${mark("cached")} ${by("cached")}  ${mark("failed")} ${by("failed")}  ${mark("blocked")} ${by("blocked")}  ${mark("waiting")} ${by("waiting")}  ${mark("skipped")} ${by("skipped")}${r.paused ? `\nPaused: ${r.paused}` : ""}`);
+        const skippedPhases = r.phases.filter((ph) => ph.status === "skipped" && ph.summary !== "nothing selected");
+        if (skippedPhases.length) console.log(`Not run: ${skippedPhases.map((ph) => `${ph.id} (${ph.summary})`).join(", ")}`);
+        console.log(`Summary: ${path.join(r.ctx.outDir, "SUMMARY.md")}`);
+      }
       process.exit(by("failed") ? 1 : 0);
     }
     case "schema": {

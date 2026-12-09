@@ -12,6 +12,7 @@ Soundcheck never looks at the site to work out what to test. It runs exactly wha
 4. What it connects to: GitHub, Google, Slack, Linear, Stripe, anything with its own sign-in.
 5. What matters most: the paths that make or lose money or trust (sign-up, the core action, billing, sharing, deleting), and the plan or launch checklist if there is one.
 6. Existing end-to-end tests (Playwright specs) that can be reused as `spec:` steps.
+7. How the project tests itself today: the test, lint and type-check scripts (`package.json`, `Makefile`, `pyproject.toml`), the CI workflow, and how to start the app locally. These become automated tasks.
 
 ## The master file: soundcheck.yaml
 
@@ -47,9 +48,40 @@ Rules:
 - **Hosts:** only list hosts the app itself lives on. Integration hosts (github.com and so on) are added for the accounts that use them.
 - **Pick the sign-in kind** from what the login page does: `password-form` (with `emailCode` if it can ask for an emailed code), `email-code` (email, then a code or link), `human-once` (a person signs in once; for sites with CAPTCHAs or hardware keys), or `none`.
 
+## Automated tasks: the project's own tests
+
+The `automated` phase runs before anything touches the live site. Each task is a command the project already has; Soundcheck doesn't write tests. Take them from the CI workflow and the package scripts, in the order CI runs them.
+
+```yaml
+root: ../..                  # the repository root, from this file (default: this folder)
+changes: { always: [package-lock.json, tsconfig.base.json] }   # changing these runs every task again
+automated:
+  tasks:
+    - { id: typecheck, run: npm run typecheck, inputs: ["src/**", "tsconfig.json"] }
+    - id: unit
+      run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/unit.xml
+      inputs: ["src/**", "test/**", "vitest.config.ts"]
+      report: { junit: reports/unit.xml }   # the tests that failed, by name
+      needs: [typecheck]
+    - id: smoke                             # the app from the checkout, answering
+      serve: { run: npm start, url: "http://localhost:3000", ready: /api/health, within: 90s }
+      checks:
+        - api: { url: /api/health, json: { "$.db": ok } }
+      inputs: ["src/**"]
+```
+
+- **`run`** is a shell command, run in the repository root (or `cwd`). Exit 0 passes, 3 is blocked, anything else fails. Make it non-interactive: the command gets no terminal (use `vitest run`, not `vitest`).
+- **`inputs`** are the files the task depends on, as globs from the repository root (`!` excludes). Be generous: a file left out means a change to it won't run the task again. A task with no `inputs` always runs; so does one with `cache: false` (use it for a task that makes files later tasks need, like a build, since a cached task doesn't make them).
+- **`report: { junit }`** when the test runner can write JUnit XML (vitest, jest-junit, pytest `--junitxml`, `go-junit-report`): failed tests come back by name. A report with failures fails the task even if the command exits 0.
+- **`serve`** for a smoke test: the command that starts the app locally, the URL it answers on, and a path that answers once it's ready. `checks` are `api` checks (as in area files) against it; `run`, if given, gets `SOUNDCHECK_BASE_URL`. The app is stopped when the task ends.
+- **`needs`** names earlier tasks that must pass first.
+- Leave out anything slow and flaky against third parties: that belongs in an area, on the real deployment.
+
+`phases: [automated, e2e, security]` sets the order (that one is the default), and `onFail: continue` runs later phases after one fails (by default a failure stops them).
+
 ## Area files: areas/<area>.yaml
 
-One file per area of the product. An area holds journeys; a journey is a list of steps run in order as one account (`as`). A step that fails or is blocked ends its journey.
+One file per area of the product. An area holds journeys; a journey is a list of steps run in order as one account (`as`). A step that fails or is blocked ends its journey. An area runs in the `e2e` phase, or with `phase: security` in the security phase: use that for isolation and access checks (an outsider trying another account's URLs, a viewer trying to edit), which run after the e2e phase.
 
 ```yaml
 # yaml-language-server: $schema=node_modules/@ensemble-hq/soundcheck/schema/area.schema.json

@@ -1,5 +1,6 @@
 id: security
 title: N. Security and isolation
+phase: security
 journeys:
   - id: outsider-urls
     title: Outsider D tries owner A's project by its URLs
