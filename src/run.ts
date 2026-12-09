@@ -36,7 +36,7 @@ import { runScript } from "./runners/script.js";
 import { runSpec } from "./runners/spec.js";
 import type { StepContext, StepResult } from "./runners/types.js";
 import { redact } from "./secrets.js";
-import { Spend } from "./spend.js";
+import { Spend, shortCount } from "./spend.js";
 import { fillStep } from "./steps.js";
 
 export interface RunOptions {
@@ -137,6 +137,8 @@ export interface PhaseRecord {
   status: "passed" | "failed" | "skipped";
   summary: string;
   ms?: number;
+  /** Model tokens its steps used. */
+  tokens?: number;
 }
 
 /** The phases the contract has something for. */
@@ -254,7 +256,8 @@ export async function run(project: Project, o: RunOptions = {}): Promise<RunResu
       const bad = n("failed") + n("blocked");
       const ran = recs.length - n("skipped");
       const summary = !recs.length ? "nothing selected" : [`${n("passed")} passed`, n("cached") && `${n("cached")} cached`, n("failed") && `${n("failed")} failed`, n("blocked") && `${n("blocked")} blocked`, n("waiting") && `${n("waiting")} waiting`, n("skipped") && `${n("skipped")} skipped`].filter(Boolean).join(", ");
-      const ph: PhaseRecord = { id: phase, status: !recs.length ? "skipped" : bad ? "failed" : "passed", summary, ms: Date.now() - t0 };
+      const tokens = recs.reduce((t, r) => t + (r.tokens?.total ?? 0), 0);
+      const ph: PhaseRecord = { id: phase, status: !recs.length ? "skipped" : bad ? "failed" : "passed", summary, ms: Date.now() - t0, ...(tokens ? { tokens } : {}) };
       phaseRecords.push(ph);
       save();
       emit({ type: "phase-finished", phase: ph, at: now() });
@@ -429,6 +432,7 @@ async function runAreas(
         fs.mkdirSync(dir, { recursive: true });
         const sc: StepContext = { ctx, area, journey, index: i, account: journey.as, dir, spend, log };
         const t0 = Date.now();
+        const before = spend.snapshot();
         let r: StepResult;
         let filled: Step | null = null;
         try {
@@ -448,9 +452,11 @@ async function runAreas(
         }
         r!.ms = Date.now() - t0;
         r = r!;
+        const used = spend.since(before);
+        if (used) r.tokens = used;
         if (step.id && r.status === "passed" && r.outputs) outputs.set(step.id, r.outputs);
         add({ ...rec, ...r, ...(r.outputs ? { outputs: Object.fromEntries(Object.entries(r.outputs).map(([k, v]) => [k, redact(v)])) } : {}) });
-        log(`    ${mark(r.status)} ${i + 1}. ${kind}: ${r.summary}`);
+        log(`    ${mark(r.status)} ${i + 1}. ${kind}: ${r.summary}${used ? ` (${shortCount(used.total)} tokens)` : ""}`);
         if (r.status === "failed" || r.status === "blocked") stop = `after step ${i + 1} ${r.status}`;
       }
       // Into the ledger: a journey that ran to its end, or failed on the way. One only partly run
@@ -527,7 +533,7 @@ function write(ctx: RunContext, records: StepRecord[], phases: PhaseRecord[], sp
         paused,
         ...(state.outputs ? { outputs: state.outputs } : {}),
         ...(state.uploadError ? { uploadError: state.uploadError } : {}),
-        spend: { tokens: spend.tokens, usd: Number(spend.usd.toFixed(4)) },
+        spend: { tokens: spend.tokens, ...spend.snapshot(), usd: Number(spend.usd.toFixed(4)) },
         phases,
         steps: records,
         findings: findings.length,
@@ -544,7 +550,12 @@ function write(ctx: RunContext, records: StepRecord[], phases: PhaseRecord[], sp
     if (!recs.length) return [head];
     if (ph.id === "automated")
       return [head, "| Task | Result | Summary |", "|---|---|---|", ...recs.map((r) => `| ${r.journey} | ${mark(r.status)} ${r.status} | ${cell(r.summary)} |`)];
-    return [head, "| Area | Journey | Step | Result | Summary |", "|---|---|---|---|---|", ...recs.map((r) => `| ${r.area} | ${r.journey} | ${r.step + 1} ${r.kind} | ${mark(r.status)} ${r.status} | ${cell(r.summary)} |`)];
+    return [
+      head,
+      "| Area | Journey | Step | Result | Tokens | Summary |",
+      "|---|---|---|---|---|---|",
+      ...recs.map((r) => `| ${r.area} | ${r.journey} | ${r.step + 1} ${r.kind} | ${mark(r.status)} ${r.status} | ${r.tokens ? shortCount(r.tokens.total) : ""} | ${cell(r.summary)} |`),
+    ];
   });
   const rechecks = [...new Map(records.filter((r) => r.status === "failed" || r.status === "blocked").map((r) => [r.unit, r.recheck])).values()];
   const lines = [

@@ -85,6 +85,13 @@ test("a run", async () => {
   assert.ok(fs.existsSync(findings[0].evidence[0]));
   const results = JSON.parse(fs.readFileSync(path.join(r.ctx.outDir, "results.json"), "utf8"));
   assert.equal(results.spend.tokens, 7 * 110); // six agent turns and the judge's one
+  // Per step: the explore step's agent and judge; the script and manual steps used none.
+  const one = { total: 770, input: 700, output: 70, cacheRead: 0, cacheWrite: 0 };
+  assert.deepEqual(results.steps[0].tokens, { ...one, byModel: { "anthropic/fake": one } });
+  assert.equal(results.steps[1].tokens, undefined);
+  assert.equal(results.phases[0].tokens, 770);
+  assert.deepEqual(results.spend.byModel, { "anthropic/fake": one });
+  assert.match(fs.readFileSync(path.join(r.ctx.outDir, "SUMMARY.md"), "utf8"), /\| 1 explore \| ✓ passed \| 770 \|/);
   assert.equal(results.steps[0].expectations[0].judge.verdict, "met");
   assert.match(fs.readFileSync(path.join(r.ctx.outDir, "SUMMARY.md"), "utf8"), /1 passed|2 passed/);
   assert.match(fs.readFileSync(path.join(r.ctx.outDir, "MANUAL.md"), "utf8"), /Looks right on a phone/);
