@@ -14,6 +14,13 @@
     "description": {
       "type": "string"
     },
+    "covers": {
+      "description": "Globs (from the repository root) of the source files every journey in this area exercises",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "phase": {
       "default": "e2e",
       "description": "The phase this area runs in: security for isolation and access checks on the live target",
@@ -35,6 +42,13 @@
           },
           "title": {
             "type": "string"
+          },
+          "covers": {
+            "description": "Globs (from the repository root; `!` excludes) of the source files this journey exercises, added to the area's. With the target's `version`, a journey none of whose files changed since it passed is not run again",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "as": {
             "description": "The account the journey runs as. Required unless every step is manual or a script",

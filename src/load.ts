@@ -89,6 +89,14 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
   for (const w of m.waves) for (const a of w.areas) need(areaFiles.has(a), masterFile, `waves.${w.id}`, `no area "${a}"`);
   if (m.judge && m.judge.model) need(!!m.models[m.judge.model], masterFile, "judge.model", `no model "${m.judge.model}" in \`models\``);
 
+  for (const [tk, t] of Object.entries(m.targets)) {
+    if (t.version && t.version !== "checkout") {
+      if (t.version.json) need(t.version.json.startsWith("$"), masterFile, `targets.${tk}.version.json`, "a JSON path starts with $, like $.commit");
+      if (t.version.tokenHeader) need(!!t.version.token, masterFile, `targets.${tk}.version.tokenHeader`, "tokenHeader needs a token");
+    }
+  }
+  const onlyExcludes = (g?: string[]) => !!g?.length && !g.some((x) => !x.startsWith("!"));
+
   // Phases and automated tasks.
   for (const [i, ph] of (m.phases ?? []).entries()) {
     const has = ph === "automated" ? !!m.automated : areas.some((a) => a.phase === ph);
@@ -113,9 +121,11 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
   for (const a of areas) {
     const f = areaFiles.get(a.id)!;
     const seen = new Set<string>();
+    if (onlyExcludes(a.covers)) problems.push({ file: f, where: "covers", message: "covers only exclude: add a glob that includes files" });
     a.journeys.forEach((j, ji) => {
       const at = `journeys.${ji}(${j.id})`;
       need(!seen.has(j.id), f, at, `journey id "${j.id}" is used twice`);
+      if (onlyExcludes(j.covers)) problems.push({ file: f, where: `${at}.covers`, message: "covers only exclude: add a glob that includes files" });
       seen.add(j.id);
       if (j.target) need(!!m.targets[j.target], f, `${at}.target`, `no target "${j.target}"`);
       const needsAccount = m.app.signIn.kind !== "none" && j.steps.some((s) => "spec" in s || "explore" in s);

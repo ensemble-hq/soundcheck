@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PHASE_ORDER, type Area, type Journey, type PhaseId, type Precondition, type Step, type StepKind } from "./contract.js";
 import { makeContext, type RunContext } from "./context.js";
+import { ago, deployedVersion, planJourney, type Deployed } from "./changes.js";
 import { readFindings } from "./findings.js";
 import { Ledger, ledgerPath } from "./ledger.js";
 import type { Project } from "./load.js";
@@ -36,7 +37,7 @@ export interface RunOptions {
   phases?: PhaseId[];
   /** Automated tasks to run (and the tasks they need). Alone, it means the automated phase only. */
   tasks?: string[];
-  /** Run every task, even those unchanged since they last passed. */
+  /** Run every task and journey, even those unchanged since they last passed. */
   fresh?: boolean;
   /** Carry on to the next phase after one fails. */
   keepGoing?: boolean;
@@ -69,7 +70,7 @@ export interface StepRecord extends StepResult {
   /** A step kind, or "task". */
   kind: string;
   account?: string;
-  /** For a cached task: the run that last passed it. */
+  /** For a cached task or journey: the run that last passed it. */
   cachedFrom?: string;
   /** For a task with a JUnit report: its tests. */
   tests?: TaskResult["tests"];
@@ -130,7 +131,7 @@ export function selectAreas(p: Project, o: Pick<RunOptions, "wave" | "areas" | "
   return ids.map((id) => p.areas.find((a) => a.id === id)!);
 }
 
-export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: RunContext; records: StepRecord[]; phases: PhaseRecord[]; paused?: string }> {
+export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: RunContext; records: StepRecord[]; phases: PhaseRecord[]; paused?: string; deployed: Record<string, Deployed> }> {
   const log = o.log ?? ((l: string) => console.log(l));
   const phases = selectPhases(project, o);
   const areas = phases.some((ph) => ph !== "automated") ? selectAreas(project, o) : [];
@@ -140,6 +141,8 @@ export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: 
   let paused: string | undefined;
   const base = makeContext(project, { target: o.target, run: o.run });
   const ledger = new Ledger(ledgerPath(project.dir));
+  /** What each target runs, found once per run. */
+  const deployed = new Map<string, Promise<Deployed>>();
   log(`Soundcheck run ${base.run}: ${phases.join(" → ")}${phases.some((ph) => ph !== "automated") ? ` against ${base.target.url}` : ""}`);
   log(`Evidence: ${base.outDir}`);
 
@@ -155,7 +158,7 @@ export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: 
     const recs =
       phase === "automated"
         ? await runAutomated(base, project, o, ledger, log)
-        : await runAreas(base, project, areas.filter((a) => a.phase === phase), phase, o, spend, log).then((r) => {
+        : await runAreas(base, project, areas.filter((a) => a.phase === phase), phase, o, spend, ledger, deployed, log).then((r) => {
             paused = r.paused;
             return r.records;
           });
@@ -168,8 +171,10 @@ export async function run(project: Project, o: RunOptions = {}): Promise<{ ctx: 
     if (paused) stopped = `paused: ${paused}`;
     else if (bad && ran && project.master.onFail === "stop" && !o.keepGoing) stopped = `${phase} failed`;
   }
-  write(base, records, phaseRecords, spend, paused);
-  return { ctx: base, records, phases: phaseRecords, paused };
+  const dep: Record<string, Deployed> = {};
+  for (const [k, v] of deployed) dep[k] = await v;
+  write(base, records, phaseRecords, spend, paused, dep);
+  return { ctx: base, records, phases: phaseRecords, paused, deployed: dep };
 }
 
 const PHASE_TITLE: Record<PhaseId, string> = { automated: "Automated", e2e: "E2E", security: "Security" };
@@ -207,7 +212,17 @@ async function runAutomated(ctx: RunContext, project: Project, o: RunOptions, le
 }
 
 /** An area phase (e2e or security): each journey's steps in order, as its account. */
-async function runAreas(base: RunContext, project: Project, areas: Area[], phase: PhaseId, o: RunOptions, spend: Spend, log: (l: string) => void): Promise<{ records: StepRecord[]; paused?: string }> {
+async function runAreas(
+  base: RunContext,
+  project: Project,
+  areas: Area[],
+  phase: PhaseId,
+  o: RunOptions,
+  spend: Spend,
+  ledger: Ledger,
+  deployed: Map<string, Promise<Deployed>>,
+  log: (l: string) => void,
+): Promise<{ records: StepRecord[]; paused?: string }> {
   const records: StepRecord[] = [];
   let paused: string | undefined;
   const ctxFor = new Map<string, RunContext>([[base.target.key, base]]);
@@ -225,6 +240,26 @@ async function runAreas(base: RunContext, project: Project, areas: Area[], phase
       const outputs = new Map<string, Record<string, string>>();
       const unit = `${phase}:${area.id}/${journey.id}`;
       const recheck = recheckCommand(project, o, ["--area", area.id, "--journey", journey.id]);
+      if (!deployed.has(ctx.target.key)) {
+        const d = deployedVersion(ctx);
+        deployed.set(ctx.target.key, d);
+        const v = await d;
+        const short = (c?: string) => c?.slice(0, 9);
+        if (v.mode === "git") log(`  (${ctx.target.key} runs ${short(v.commit)}${v.head && v.head !== v.commit ? `; the checkout is at ${short(v.head)}` : ""})`);
+        else if (v.mode === "none" && ctx.target.version) log(`  (can't tell what ${ctx.target.key} runs: ${v.why}; every journey runs)`);
+      }
+      const dep = await deployed.get(ctx.target.key)!;
+      const plan = planJourney(ctx, phase, area, journey, dep, ledger, o.fresh);
+      if (plan.cached && !o.kinds) {
+        const c = plan.cached;
+        const why = `unchanged${c.commit ? ` at ${dep.commit?.slice(0, 9)}` : ""} since run ${c.run} (${ago(c.at)} ago)`;
+        journey.steps.forEach((step, i) =>
+          records.push({ phase, unit, recheck, ...(step.id ? { id: step.id } : {}), area: area.id, journey: journey.id, step: i, kind: kindOf(step), account: journey.as, status: "cached", summary: i === 0 ? why : "with its journey", cachedFrom: c.run }),
+        );
+        log(`    ${mark("cached")} ${why}`);
+        continue;
+      }
+      const first = records.length;
       for (let i = 0; i < journey.steps.length; i++) {
         const step = journey.steps[i];
         const kind = kindOf(step);
@@ -271,6 +306,12 @@ async function runAreas(base: RunContext, project: Project, areas: Area[], phase
         log(`    ${mark(r.status)} ${i + 1}. ${kind}: ${r.summary}`);
         if (r.status === "failed" || r.status === "blocked") stop = `after step ${i + 1} ${r.status}`;
       }
+      // Into the ledger: a journey that ran to its end, or failed on the way. One only partly run
+      // (--only, a pause) or waiting for a person says nothing either way.
+      const mine = records.slice(first);
+      const outcome = mine.some((r) => r.status === "failed" || r.status === "blocked") ? "failed" : mine.length === journey.steps.length && mine.every((r) => r.status === "passed") ? "passed" : null;
+      if (plan.fingerprint && outcome && !paused)
+        ledger.record(unit, { fingerprint: plan.fingerprint, ...(dep.commit ? { commit: dep.commit } : {}), status: outcome, run: ctx.run, at: new Date().toISOString(), summary: mine.find((r) => r.status !== "passed")?.summary.slice(0, 300) ?? `${mine.length} steps passed` });
     }
   }
   return { records, paused };
@@ -315,14 +356,14 @@ function withOutputs(step: Step, r: StepResult): StepResult {
 
 export const mark = (s: StepResult["status"]) => ({ passed: "✓", failed: "✗", blocked: "■", waiting: "…", skipped: "-", cached: "↺" })[s];
 
-function write(ctx: RunContext, records: StepRecord[], phases: PhaseRecord[], spend: Spend, paused?: string) {
+function write(ctx: RunContext, records: StepRecord[], phases: PhaseRecord[], spend: Spend, paused: string | undefined, deployed: Record<string, Deployed>) {
   const findings = readFindings(ctx.outDir);
   const count = (s: string) => records.filter((r) => r.status === s).length;
   const usesTarget = phases.some((ph) => ph.id !== "automated");
   fs.writeFileSync(
     path.join(ctx.outDir, "results.json"),
     JSON.stringify(
-      { run: ctx.run, project: ctx.project.dir, target: ctx.target.url, finishedAt: new Date().toISOString(), paused, spend: { tokens: spend.tokens, usd: Number(spend.usd.toFixed(4)) }, phases, steps: records, findings: findings.length },
+      { run: ctx.run, project: ctx.project.dir, target: ctx.target.url, deployed, finishedAt: new Date().toISOString(), paused, spend: { tokens: spend.tokens, usd: Number(spend.usd.toFixed(4)) }, phases, steps: records, findings: findings.length },
       null,
       2,
     ),

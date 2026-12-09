@@ -51,6 +51,20 @@ export const SignIn = z.discriminatedUnion("kind", [
 export const Target = z.object({
   url: z.url(),
   hosts: z.array(z.string()).default([]).describe("Other hosts the app itself lives on (API, previews), which agents may visit"),
+  version: z
+    .union([
+      z.literal("checkout").describe("This target runs the repository as it is checked out (a local or CI deployment)"),
+      z
+        .object({
+          url: z.string().describe("A path on the target (or a URL on an allowed host) that answers with the deployed commit"),
+          json: z.string().optional().describe("A JSON path to the commit in the answer, like $.commit. Default: the whole answer, as text"),
+          token: z.string().optional().describe("A reference (vault:, env:, keychain:) sent as `Authorization: Bearer <token>`"),
+          tokenHeader: z.string().optional().describe("Send the token, as it is, in this header instead"),
+        })
+        .strict(),
+    ])
+    .optional()
+    .describe("Which commit the target runs, so a journey whose `covers` files are unchanged at that commit since it passed is not run again. Without it, every journey runs"),
 });
 
 export const Vault = z.discriminatedUnion("kind", [
@@ -229,6 +243,7 @@ export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep, ApiS
 export const Journey = z.object({
   id,
   title: z.string().optional(),
+  covers: z.array(z.string()).optional().describe("Globs (from the repository root; `!` excludes) of the source files this journey exercises, added to the area's. With the target's `version`, a journey none of whose files changed since it passed is not run again"),
   as: id.optional().describe("The account the journey runs as. Required unless every step is manual or a script"),
   target: id.optional(),
   onDemand: z.boolean().default(false).describe("Runs only when named with --journey: for journeys that can happen once, like a first sign-up"),
@@ -239,6 +254,7 @@ export const Area = z.object({
   id,
   title: z.string(),
   description: z.string().optional(),
+  covers: z.array(z.string()).optional().describe("Globs (from the repository root) of the source files every journey in this area exercises"),
   phase: z.enum(["e2e", "security"]).default("e2e").describe("The phase this area runs in: security for isolation and access checks on the live target"),
   journeys: z.array(Journey).min(1),
 });
@@ -314,7 +330,14 @@ export const Master = z.object({
   phases: z.array(PhaseId).min(1).optional().describe("The phases a run does, in this order. Default: the configured ones, in the order automated, e2e, security"),
   onFail: z.enum(["stop", "continue"]).default("stop").describe("stop: a phase with a failed or blocked step or task stops the phases after it"),
   changes: z
-    .object({ always: z.array(z.string()).default([]).describe("Globs whose change runs every automated task again (lockfiles, shared config)") })
+    .object({
+      always: z.array(z.string()).default([]).describe("Globs whose change runs every automated task and every covered journey again (lockfiles, shared config)"),
+      ttl: z
+        .string()
+        .regex(/^\d+[mhd]$/, "minutes, hours or days, like 90m, 24h or 7d")
+        .default("24h")
+        .describe("How long a journey's pass on the live target stands: after this it runs again even if nothing it covers changed"),
+    })
     .prefault({}),
   automated: z.object({ tasks: z.array(AutomatedTask).min(1) }).optional().describe("The project's own tests, run on the checkout: unit and integration suites, type checks, linters, smoke tests"),
 });
