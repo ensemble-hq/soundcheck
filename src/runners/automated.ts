@@ -186,7 +186,7 @@ export async function runTask(ctx: RunContext, task: AutomatedTask, dir: string)
   }
 }
 
-interface Proc {
+export interface Proc {
   child: ChildProcess;
   exited: Promise<number>;
   flushed: Promise<void>;
@@ -216,7 +216,7 @@ function stopLiveOnExit() {
  * Starts `cmd` with sh in its own process group (so stopping it stops what it started), its
  * output redacted into `logFile`.
  */
-function start(cmd: string, cwd: string, env: Record<string, string | undefined>, logFile: string): Proc {
+export function start(cmd: string, cwd: string, env: Record<string, string | undefined>, logFile: string): Proc {
   const log = fs.createWriteStream(logFile);
   let tail = "";
   const child = spawn("sh", ["-c", cmd], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });

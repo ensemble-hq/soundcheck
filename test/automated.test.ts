@@ -224,7 +224,7 @@ test("the loader checks automated tasks and phases", () => {
     { web: scriptArea },
   );
   const text = load(dir).problems.map((p) => `${p.where}: ${p.message}`).join("\n");
-  for (const want of [/no earlier task "build"/, /task id "build" is used twice/, /checks run against the served app/, /only for GET or HEAD/, /inputs only exclude/, /give the task a `run`/, /phases\.1: no area has `phase: security`/]) assert.match(text, want);
+  for (const want of [/no earlier task "build"/, /task id "build" is used twice/, /checks run against the served app/, /only for GET or HEAD/, /inputs only exclude/, /give the task a `run`/, /phases\.1: no `security` checks and no area has `phase: security`/]) assert.match(text, want);
 
   // A project with only automated tasks needs no areas.
   const only = project(masterYaml("http://127.0.0.1:9", "automated:\n  tasks:\n    - { id: unit, run: \"true\" }\n"), {});
