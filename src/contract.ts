@@ -125,28 +125,7 @@ export const Judge = z
 
 export const Wave = z.object({ id, areas: z.array(id).min(1), notBefore: z.iso.datetime({ offset: true }).optional() });
 
-export const Master = z.object({
-  version: z.literal(1),
-  name: z.string(),
-  targets: z.record(id, Target).refine((t) => Object.keys(t).length > 0, "at least one target"),
-  defaultTarget: id.optional(),
-  vault: Vault.optional(),
-  inbox: Inbox.optional(),
-  app: z.object({
-    signIn: SignIn,
-    surfaces: z.object({ api: z.string().optional(), mcp: z.string().optional(), cli: z.string().optional() }).default({}),
-    notes: z.string().optional().describe("What the app is, in a few sentences, for agents"),
-  }),
-  accounts: z.record(id, Account).default({}),
-  integrations: z.record(id, Integration).default({}),
-  models: z.record(id, Model).default({}),
-  budgets: Budgets.prefault({}),
-  findings: Findings.default({ kind: "jsonl" }),
-  rules: z.object({ retries: z.number().int().min(0).default(0), screenshotEveryAction: z.boolean().default(true) }).prefault({}),
-  judge: Judge.default({ screenshots: 3 }).describe("On by default for every explore step with prose expectations; `false` turns it off"),
-  waves: z.array(Wave).default([]),
-  areas: z.union([z.string(), z.array(z.string())]).default("areas/*.yaml"),
-});
+
 
 /**
  * Typed checks, verified by the runner rather than a model (src/checks.ts): in an explore step's
@@ -260,7 +239,84 @@ export const Area = z.object({
   id,
   title: z.string(),
   description: z.string().optional(),
+  phase: z.enum(["e2e", "security"]).default("e2e").describe("The phase this area runs in: security for isolation and access checks on the live target"),
   journeys: z.array(Journey).min(1),
+});
+
+/**
+ * Phases: what a run does, in order. `automated` runs the project's own test commands on the
+ * checkout; `e2e` runs the areas on the target; `security` runs the areas marked `phase: security`.
+ * Cheap first: a failed phase stops the ones after it unless `onFail: continue`.
+ */
+export const PhaseId = z.enum(["automated", "e2e", "security"]);
+export type PhaseId = z.infer<typeof PhaseId>;
+export const PHASE_ORDER: PhaseId[] = ["automated", "e2e", "security"];
+
+/** A timeout: seconds, minutes or hours. */
+const Timeout = z.string().regex(/^\d+[smh]$/, "seconds, minutes or hours, like 90s, 10m or 1h");
+
+export const AutomatedTask = z
+  .object({
+    id,
+    title: z.string().optional(),
+    run: z.string().optional().describe("The command, run with sh in the repository root (or `cwd`). Exit 0 passes, 3 is blocked, anything else fails"),
+    cwd: z.string().optional().describe("Where to run it, relative to the repository root"),
+    timeout: Timeout.default("15m"),
+    env: z.record(z.string(), z.string()).optional().describe("Values may be references (vault:, env:, keychain:), resolved when the task runs"),
+    inputs: z
+      .array(z.string())
+      .optional()
+      .describe("Globs (from the repository root; `!` excludes) of the files this task depends on. When none of them changed since it last passed, the task is not run again. Without inputs it always runs"),
+    cache: z.boolean().default(true).describe("false: always run, even when the inputs are unchanged (for a task that makes files later tasks need, like a build)"),
+    needs: z.array(id).optional().describe("Earlier tasks that must pass first; if one doesn't, this one is blocked"),
+    report: z.object({ junit: z.string().describe("A JUnit XML file the command writes, relative to the repository root") }).strict().optional().describe("Read per-test results from a report the command writes"),
+    serve: z
+      .object({
+        run: z.string().describe("Starts the app (npm start, docker compose up …); stopped when the task ends"),
+        url: z.url().describe("Where it answers, like http://localhost:3000"),
+        ready: z.string().default("/").describe("A path (or URL) polled until it answers 2xx or 3xx"),
+        within: Duration.default("60s"),
+        env: z.record(z.string(), z.string()).optional(),
+      })
+      .strict()
+      .optional()
+      .describe("For a smoke test: start the app from the checkout, then run `checks` (and `run`, with SOUNDCHECK_BASE_URL) against it"),
+    checks: z
+      .array(z.object({ api: ApiCall, within }).strict())
+      .optional()
+      .describe("API checks against the served app (needs `serve`)"),
+  })
+  .strict();
+export type AutomatedTask = z.infer<typeof AutomatedTask>;
+
+export const Master = z.object({
+  version: z.literal(1),
+  name: z.string(),
+  targets: z.record(id, Target).refine((t) => Object.keys(t).length > 0, "at least one target"),
+  defaultTarget: id.optional(),
+  vault: Vault.optional(),
+  inbox: Inbox.optional(),
+  app: z.object({
+    signIn: SignIn,
+    surfaces: z.object({ api: z.string().optional(), mcp: z.string().optional(), cli: z.string().optional() }).default({}),
+    notes: z.string().optional().describe("What the app is, in a few sentences, for agents"),
+  }),
+  accounts: z.record(id, Account).default({}),
+  integrations: z.record(id, Integration).default({}),
+  models: z.record(id, Model).default({}),
+  budgets: Budgets.prefault({}),
+  findings: Findings.default({ kind: "jsonl" }),
+  rules: z.object({ retries: z.number().int().min(0).default(0), screenshotEveryAction: z.boolean().default(true) }).prefault({}),
+  judge: Judge.default({ screenshots: 3 }).describe("On by default for every explore step with prose expectations; `false` turns it off"),
+  waves: z.array(Wave).default([]),
+  areas: z.union([z.string(), z.array(z.string())]).default("areas/*.yaml"),
+  root: z.string().default(".").describe("The repository's root, relative to this file: where automated tasks run and their `inputs` start"),
+  phases: z.array(PhaseId).min(1).optional().describe("The phases a run does, in this order. Default: the configured ones, in the order automated, e2e, security"),
+  onFail: z.enum(["stop", "continue"]).default("stop").describe("stop: a phase with a failed or blocked step or task stops the phases after it"),
+  changes: z
+    .object({ always: z.array(z.string()).default([]).describe("Globs whose change runs every automated task again (lockfiles, shared config)") })
+    .prefault({}),
+  automated: z.object({ tasks: z.array(AutomatedTask).min(1) }).optional().describe("The project's own tests, run on the checkout: unit and integration suites, type checks, linters, smoke tests"),
 });
 
 export type Master = z.infer<typeof Master>;

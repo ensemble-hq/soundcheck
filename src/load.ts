@@ -58,7 +58,9 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
 
   const patterns = Array.isArray(master.areas) ? master.areas : [master.areas];
   const files = globSync(patterns, { cwd: dir, absolute: true }).sort();
-  if (!files.length) problems.push({ file: masterFile, where: "areas", message: `no area files match ${patterns.join(", ")}` });
+  // A project may use only the automated phase; otherwise it needs areas.
+  const areasNeeded = !master.automated || (master.phases ?? []).some((ph) => ph !== "automated");
+  if (!files.length && areasNeeded) problems.push({ file: masterFile, where: "areas", message: `no area files match ${patterns.join(", ")}` });
 
   const areas: Area[] = [];
   const areaFiles = new Map<string, string>();
@@ -86,6 +88,27 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
   }
   for (const w of m.waves) for (const a of w.areas) need(areaFiles.has(a), masterFile, `waves.${w.id}`, `no area "${a}"`);
   if (m.judge && m.judge.model) need(!!m.models[m.judge.model], masterFile, "judge.model", `no model "${m.judge.model}" in \`models\``);
+
+  // Phases and automated tasks.
+  for (const [i, ph] of (m.phases ?? []).entries()) {
+    const has = ph === "automated" ? !!m.automated : areas.some((a) => a.phase === ph);
+    need(has, masterFile, `phases.${i}`, ph === "automated" ? "no `automated` tasks" : `no area has \`phase: ${ph}\`${ph === "e2e" ? " (the default)" : ""}`);
+    need((m.phases ?? []).indexOf(ph) === i, masterFile, `phases.${i}`, `"${ph}" is listed twice`);
+  }
+  const root = path.resolve(dir, m.root);
+  if (m.automated) need(fs.existsSync(root) && fs.statSync(root).isDirectory(), masterFile, "root", `no folder ${m.root} (from ${rel(dir) || "."})`);
+  const taskIds = new Set<string>();
+  for (const [ti, t] of (m.automated?.tasks ?? []).entries()) {
+    const at = `automated.tasks.${ti}(${t.id})`;
+    need(!taskIds.has(t.id), masterFile, at, `task id "${t.id}" is used twice`);
+    for (const n of t.needs ?? []) need(taskIds.has(n), masterFile, `${at}.needs`, n === t.id ? "a task can't need itself" : `no earlier task "${n}"`);
+    taskIds.add(t.id);
+    need(!!t.run || !!t.checks?.length, masterFile, at, "give the task a `run` command, or `serve` with `checks`");
+    if (t.checks?.length) need(!!t.serve, masterFile, `${at}.checks`, "checks run against the served app: add `serve`");
+    if (t.cwd && fs.existsSync(root)) need(fs.existsSync(path.resolve(root, t.cwd)), masterFile, `${at}.cwd`, `no folder ${t.cwd} in the repository`);
+    if (t.inputs) need(t.inputs.some((g) => !g.startsWith("!")), masterFile, `${at}.inputs`, "inputs only exclude: add a glob that includes files");
+    for (const [ci, c] of (t.checks ?? []).entries()) checkProblems(c, undefined).forEach((msg) => problems.push({ file: masterFile, where: `${at}.checks.${ci}`, message: msg }));
+  }
 
   for (const a of areas) {
     const f = areaFiles.get(a.id)!;

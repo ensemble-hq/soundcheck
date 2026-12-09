@@ -75,6 +75,16 @@ export function needs(p: Project): Need[] {
         if ("explore" in st) for (const x of st.explore.expect) if (typeof x !== "string" && "api" in x && x.api.token) apiTokens.add(x.api.token);
       }
   for (const ref of apiTokens) out.push({ what: `API token for checks: ${ref}`, probe: { ref } });
+  const isRef = (v: string) => /^(vault|env|keychain):/.test(v);
+  for (const t of m.automated?.tasks ?? []) {
+    const refs = new Set<string>();
+    for (const v of [...Object.values(t.env ?? {}), ...Object.values(t.serve?.env ?? {})]) if (isRef(v)) refs.add(v);
+    for (const c of t.checks ?? []) {
+      if (c.api.token) refs.add(c.api.token);
+      for (const v of Object.values(c.api.headers ?? {})) if (isRef(v)) refs.add(v);
+    }
+    for (const ref of refs) out.push({ what: `Automated task "${t.id}": ${ref}`, probe: { ref } });
+  }
   if (m.findings.kind === "github-issues")
     out.push({ what: `Findings go to ${m.findings.repo} issues with label "${m.findings.label}": a token that can open issues there (${m.findings.token ?? "GITHUB_TOKEN or gh"})`, probe: m.findings.token ? { ref: m.findings.token } : undefined });
   return out;
