@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { Area, Master } from "./contract.js";
+import { Area, Master, RunSpec } from "./contract.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = path.join(root, "schema");
@@ -14,4 +14,5 @@ const write = (name: string, title: string, schema: z.ZodType) => {
 };
 write("soundcheck.schema.json", "Soundcheck master file (soundcheck.yaml)", Master);
 write("area.schema.json", "Soundcheck area file (areas/*.yaml)", Area);
-console.log(`wrote ${path.relative(process.cwd(), dir)}/soundcheck.schema.json and area.schema.json`);
+write("run-spec.schema.json", "Soundcheck run spec (runs/*.yaml)", RunSpec);
+console.log(`wrote ${path.relative(process.cwd(), dir)}/soundcheck.schema.json, area.schema.json and run-spec.schema.json`);

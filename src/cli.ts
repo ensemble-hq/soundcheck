@@ -17,9 +17,9 @@ import type { RunContext } from "./context.js";
 import { PhaseId, type Area, type Journey, type StepKind } from "./contract.js";
 import { Vault } from "./secrets.js";
 import { Ledger, ledgerPath } from "./ledger.js";
-import { load, targetOf, type Project } from "./load.js";
+import { load, loadRunSpec, targetOf, type Project } from "./load.js";
 import { planAutomated } from "./runners/automated.js";
-import { configuredPhases, kindOf, run, selectAreas, selectPhases, mark } from "./run.js";
+import { configuredPhases, kindOf, run, selectAreas, selectPhases, selectStepsForCases, mark } from "./run.js";
 import { setup } from "./setup.js";
 
 const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the project fills in.
@@ -27,15 +27,15 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
   soundcheck check [dir] [--setup] [--secrets]
       Validate soundcheck.yaml and its area files. --setup writes SETUP.md, the list of
       accounts, vault items and keys to create. --secrets checks each one can be read.
-  soundcheck list [dir] [--phase <p,q>] [--wave <id>] [--area <a,b>]
+  soundcheck list [dir] [--phase <p,q>] [--wave <id>] [--area <a,b>] [--case <c1,c2>] [--spec <file>]
       Show what a run would do, and which automated tasks are unchanged since they passed.
   soundcheck setup [dir] [account ...] [--human] [--target <t>]
       Sign accounts in to the app and their integrations and save the sessions.
       --human opens a visible browser for sign-ins a person must do.
   soundcheck run [dir] [--phase <automated,e2e,security>] [--task <t,u>]
                  [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
-                 [--only <spec,explore,script,manual,api>] [--fresh] [--keep-going]
-                 [--json] [--run <id>] [--ask] [--force]
+                 [--case <c1,c2>] [--spec <file>] [--only <spec,explore,script,manual,api>]
+                 [--fresh] [--keep-going] [--json] [--run <id>] [--ask] [--force]
       Run it: the automated tasks, then e2e, then security (the configured ones, or
       --phase in the order given). --task runs only those tasks; --area and the other
       area options run only the area phases. A task whose inputs haven't changed since
@@ -53,7 +53,7 @@ function parse(argv: string[]) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
+      else if (["target", "wave", "area", "journey", "case", "spec", "only", "run", "phase", "task"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
   }
@@ -120,27 +120,44 @@ async function main() {
     }
     case "list": {
       const p = loadOrExit(rest[0] ?? ".");
-      const o = { phases: phasesFlag(flags.phase), tasks: list(flags.task), wave: str("wave"), areas: list(flags.area), journeys: list(flags.journey) };
+      const specFile = str("spec");
+      const spec = specFile ? loadRunSpec(specFile) : undefined;
+      const o = {
+        phases: phasesFlag(flags.phase) ?? spec?.phases,
+        tasks: list(flags.task) ?? spec?.tasks,
+        wave: str("wave") ?? spec?.wave,
+        areas: list(flags.area) ?? spec?.areas,
+        journeys: list(flags.journey) ?? spec?.journeys,
+        cases: list(flags.case) ?? spec?.cases,
+        target: str("target") ?? spec?.target,
+        fresh: flags.fresh === true || spec?.fresh === true,
+      };
       const phases = selectPhases(p, o);
       console.log(`Phases: ${phases.join(" → ") || "none"}${configuredPhases(p).length > phases.length ? ` (configured: ${configuredPhases(p).join(", ")})` : ""}`);
+      const caseSet = o.cases?.length ? new Set(o.cases) : null;
       for (const ph of phases) {
         if (ph === "automated") {
           console.log(`\nautomated: the project's own tests (in ${path.relative(process.cwd(), path.resolve(p.dir, p.master.root)) || "."})`);
-          for (const t of planAutomated(p, new Ledger(ledgerPath(p.dir)), { only: o.tasks, fresh: flags.fresh === true })) {
+          for (const t of planAutomated(p, new Ledger(ledgerPath(p.dir)), { only: o.tasks, fresh: o.fresh })) {
             const state = !t.fingerprint ? "always runs" : t.cached ? `cached: unchanged since run ${t.cached.run}` : `runs: ${t.files} input files changed or not passed yet`;
             console.log(`  ${t.task.id}${t.task.needs?.length ? ` (needs ${t.task.needs.join(", ")})` : ""}: ${(t.task.run ?? `serve ${t.task.serve?.run}`).split("\n")[0].slice(0, 80)} [${state}]`);
           }
           continue;
         }
         for (const a of selectAreas(p, { wave: o.wave, areas: o.areas, force: true }).filter((x) => x.phase === ph)) {
+          const matchingJourneys = a.journeys.filter((j) => (!o.journeys?.length || o.journeys.includes(j.id)) && (!caseSet || selectStepsForCases(j, caseSet).size > 0));
+          if (!matchingJourneys.length) continue;
           console.log(`\n${ph === "security" ? "security " : ""}${a.id}: ${a.title}`);
-          for (const j of a.journeys) {
-            const state = await journeyState(p, ph, a, j, str("target"), flags.fresh === true);
+          for (const j of matchingJourneys) {
+            const caseSteps = caseSet ? selectStepsForCases(j, caseSet) : null;
+            const state = await journeyState(p, ph, a, j, o.target, o.fresh);
             console.log(`  ${j.id}${j.as ? ` (as ${j.as})` : ""}${j.onDemand ? " [on demand: --journey " + j.id + "]" : ""}${j.title ? `: ${j.title}` : ""}${state ? ` [${state}]` : ""}`);
             j.steps.forEach((s, i) => {
+              if (caseSteps && !caseSteps.has(i)) return;
               const k = kindOf(s);
               const what = "spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : "api" in s ? `${s.api.method} ${s.api.url}` : `${s.manual.checklist.length} checks for ${s.manual.who}`;
-              console.log(`    ${i + 1}. ${k}: ${what.split("\n")[0].slice(0, 100)}`);
+              const cases = s.cases?.length ? ` [${s.cases.join(", ")}]` : "";
+              console.log(`    ${i + 1}. ${k}: ${what.split("\n")[0].slice(0, 100)}${cases}`);
             });
           }
         }
@@ -157,21 +174,25 @@ async function main() {
     }
     case "run": {
       const p = loadOrExit(rest[0] ?? ".");
-      const kinds = list(flags.only) as StepKind[] | undefined;
+      const specFile = str("spec");
+      const spec = specFile ? loadRunSpec(specFile) : undefined;
+      const kinds = (list(flags.only) as StepKind[] | undefined) ?? spec?.only;
       const json = flags.json === true;
       const r = await run(p, {
-        phases: phasesFlag(flags.phase),
-        tasks: list(flags.task),
-        fresh: flags.fresh === true,
-        keepGoing: flags["keep-going"] === true,
+        phases: phasesFlag(flags.phase) ?? spec?.phases,
+        tasks: list(flags.task) ?? spec?.tasks,
+        fresh: flags.fresh === true || spec?.fresh === true,
+        keepGoing: flags["keep-going"] === true || spec?.keepGoing === true,
         run: str("run"),
-        target: str("target"),
-        wave: str("wave"),
-        areas: list(flags.area),
-        journeys: list(flags.journey),
+        target: str("target") ?? spec?.target,
+        wave: str("wave") ?? spec?.wave,
+        areas: list(flags.area) ?? spec?.areas,
+        journeys: list(flags.journey) ?? spec?.journeys,
+        cases: list(flags.case) ?? spec?.cases,
+        spec: spec ? { ...spec, ...(specFile ? { file: specFile } : {}) } : undefined,
         kinds,
         ask: flags.ask === true,
-        force: flags.force === true,
+        force: flags.force === true || spec?.force === true,
         ...(json ? { log: (l: string) => console.error(l) } : {}),
       });
       const by = (s: string) => r.records.filter((x) => x.status === s).length;
@@ -186,7 +207,7 @@ async function main() {
     }
     case "schema": {
       const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "schema");
-      console.log(`${dir}/soundcheck.schema.json\n${dir}/area.schema.json`);
+      console.log(`${dir}/soundcheck.schema.json\n${dir}/area.schema.json\n${dir}/run-spec.schema.json`);
       return;
     }
     case undefined:

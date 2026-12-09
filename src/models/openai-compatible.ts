@@ -63,7 +63,18 @@ export async function openaiCompatibleModel(cfg: Model, vault: Vault): Promise<M
           });
           const stop: Turn["stop"] =
             msg?.refusal ? "refused" : choice?.finish_reason === "length" ? "limit" : calls.length ? "tools" : "done";
-          return { text: msg?.content ?? msg?.refusal ?? "", calls, stop, usage: { inputTokens: res.usage?.prompt_tokens ?? 0, outputTokens: res.usage?.completion_tokens ?? 0 } };
+          const promptTokens = res.usage?.prompt_tokens ?? 0;
+          const cachedTokens = res.usage?.prompt_tokens_details?.cached_tokens ?? 0;
+          return {
+            text: msg?.content ?? msg?.refusal ?? "",
+            calls,
+            stop,
+            usage: {
+              inputTokens: Math.max(0, promptTokens - cachedTokens),
+              outputTokens: res.usage?.completion_tokens ?? 0,
+              ...(cachedTokens ? { cacheReadTokens: cachedTokens } : {}),
+            },
+          };
         },
       };
     },

@@ -29,6 +29,8 @@ export interface ToolResult {
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;
 }
 
 export interface Turn {

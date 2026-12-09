@@ -1,0 +1,85 @@
+{
+  "$id": "https://github.com/ensemble-hq/soundcheck/schema/run-spec.schema.json",
+  "title": "Soundcheck run spec (runs/*.yaml)",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "phases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "automated",
+          "e2e",
+          "security"
+        ]
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      }
+    },
+    "target": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "wave": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "areas": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      }
+    },
+    "journeys": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "only": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "spec",
+          "explore",
+          "script",
+          "manual",
+          "api"
+        ]
+      }
+    },
+    "fresh": {
+      "type": "boolean"
+    },
+    "keepGoing": {
+      "type": "boolean"
+    },
+    "force": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}

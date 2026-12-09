@@ -23,6 +23,8 @@ name: <product>
 targets:                     # one per environment; the first is the default
   production: { url: https://app.example.com, hosts: ["*.preview.example.com"] }
 vault: { kind: 1password, vault: "<Product> E2E", token: keychain:<product>-e2e-op }
+# or Bitwarden Secrets Manager (`bws secret list <project> --output json` with BWS_ACCESS_TOKEN):
+# vault: { kind: bitwarden, project: "00000000-0000-0000-0000-000000000000" }
 inbox: { kind: cloudflare-worker, domain: e2e.example.com, url: vault:inbox/url, token: vault:inbox/token }
 app:
   signIn: { kind: password-form, url: /login, fields: { email: "#email", password: "#password" } }

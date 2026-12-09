@@ -1,8 +1,7 @@
 /**
- * The Anthropic plugin, on the official SDK. Adaptive thinking, the effort the contract sets
- * (medium by default), and server-side refusal fallbacks (`fallbacks: "default"`), so a declined
- * turn is retried on the platform's fallback model inside the same call instead of ending the run.
- * The key comes from `apiKey` in the contract, else ANTHROPIC_API_KEY.
+ * The Anthropic plugin, on the official SDK. Uses ephemeral prompt caching on system, tools, and
+ * the latest user turn, adaptive thinking when `effort` is set, and server-side refusal fallbacks
+ * (`fallbacks: "default"`). The key comes from `apiKey` in the contract, else ANTHROPIC_API_KEY.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import type { Model } from "../contract.js";
@@ -12,6 +11,40 @@ import type { Conversation, ModelPlugin, ToolDef, ToolResult, Turn } from "./typ
 
 type Msg = Anthropic.Beta.Messages.BetaMessageParam;
 type Block = Anthropic.Beta.Messages.BetaContentBlockParam;
+type TextBlock = Anthropic.Beta.Messages.BetaTextBlockParam;
+type ApiTool = Anthropic.Beta.Messages.BetaTool & { cache_control?: { type: "ephemeral" } };
+
+export function prepareCachedMessages(history: Msg[], nextContent: Block[]): Msg[] {
+  const out = history.map((m) => {
+    if (m.role !== "user" || !Array.isArray(m.content)) return m;
+    return {
+      ...m,
+      content: m.content.map((b) => {
+        if (b && typeof b === "object" && "cache_control" in b) {
+          const { cache_control: _, ...rest } = b as Block & { cache_control?: unknown };
+          return rest as Block;
+        }
+        return b;
+      }),
+    };
+  });
+  const tagged = nextContent.map((b, i) =>
+    i === nextContent.length - 1 ? ({ ...b, cache_control: { type: "ephemeral" } } as Block) : b,
+  );
+  out.push({ role: "user", content: tagged });
+  return out;
+}
+
+export function prepareCachedRequest(system: string, tools: ToolDef[]) {
+  const cachedSystem: TextBlock[] = [{ type: "text", text: system, cache_control: { type: "ephemeral" } }];
+  const apiTools: ApiTool[] = tools.map((t, i) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema,
+    ...(i === tools.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}),
+  }));
+  return { cachedSystem, apiTools };
+}
 
 export function anthropicModel(cfg: Model, vault: Vault): ModelPlugin {
   const client = new Anthropic({
@@ -20,8 +53,8 @@ export function anthropicModel(cfg: Model, vault: Vault): ModelPlugin {
   });
   return {
     start({ system, tools }: { system: string; tools: ToolDef[] }): Conversation {
-      const messages: Msg[] = [];
-      const apiTools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.Messages.BetaTool.InputSchema }));
+      let messages: Msg[] = [];
+      const { cachedSystem, apiTools } = prepareCachedRequest(system, tools);
       return {
         label: `anthropic/${cfg.model}`,
         async send({ text, results, images }): Promise<Turn> {
@@ -29,15 +62,14 @@ export function anthropicModel(cfg: Model, vault: Vault): ModelPlugin {
           for (const r of results ?? []) content.push(toolResult(r));
           if (text) content.push({ type: "text", text });
           for (const data of images ?? []) content.push({ type: "image", source: { type: "base64", media_type: "image/png", data } });
-          messages.push({ role: "user", content });
+          messages = prepareCachedMessages(messages, content);
           const res = await client.beta.messages.create({
             model: cfg.model,
             max_tokens: cfg.maxOutputTokens,
-            system,
+            system: cachedSystem,
             tools: apiTools,
             messages,
-            thinking: { type: "adaptive" },
-            output_config: { effort: cfg.effort ?? "medium" },
+            ...(cfg.effort ? { thinking: { type: "adaptive" as const }, output_config: { effort: cfg.effort } } : {}),
             betas: ["server-side-fallback-2026-07-01"],
             fallbacks: "default",
           });
@@ -47,7 +79,17 @@ export function anthropicModel(cfg: Model, vault: Vault): ModelPlugin {
           const said = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
           const stop: Turn["stop"] =
             res.stop_reason === "refusal" ? "refused" : res.stop_reason === "max_tokens" ? "limit" : calls.length ? "tools" : "done";
-          return { text: said, calls: stop === "tools" ? calls : [], stop, usage: { inputTokens: res.usage.input_tokens + (res.usage.cache_read_input_tokens ?? 0), outputTokens: res.usage.output_tokens } };
+          return {
+            text: said,
+            calls: stop === "tools" ? calls : [],
+            stop,
+            usage: {
+              inputTokens: res.usage.input_tokens,
+              outputTokens: res.usage.output_tokens,
+              cacheReadTokens: res.usage.cache_read_input_tokens ?? 0,
+              cacheCreationTokens: res.usage.cache_creation_input_tokens ?? 0,
+            },
+          };
         },
       };
     },
