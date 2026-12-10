@@ -56,7 +56,7 @@ export interface PreflightResult {
   blockCheck(check: string): string | null;
 }
 
-const kindOf = (s: Step): StepKind => ("spec" in s ? "spec" : "explore" in s ? "explore" : "script" in s ? "script" : "api" in s ? "api" : "manual");
+const kindOf = (s: Step): StepKind => ("spec" in s ? "spec" : "explore" in s ? "explore" : "script" in s ? "script" : "api" in s ? "api" : "suite" in s ? "suite" : "manual");
 /** The steps of `j` that will run. */
 const stepsOf = (j: Journey, kinds?: StepKind[]) => (kinds ? j.steps.filter((s) => kinds.includes(kindOf(s))) : j.steps);
 const usesBrowser = (j: Journey, kinds?: StepKind[]) => stepsOf(j, kinds).some((s) => "explore" in s || "spec" in s);

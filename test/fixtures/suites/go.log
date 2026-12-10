@@ -1,0 +1,5 @@
+--- FAIL: TestSubtracts (0.00s)
+    math_test.go:4: expected 5, got 4
+FAIL
+FAIL	example.com/mathx	0.218s
+FAIL

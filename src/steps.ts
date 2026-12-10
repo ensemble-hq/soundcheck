@@ -4,8 +4,8 @@
  *
  * Values are data: one line, at most 500 characters. One that looks like a reference
  * (`vault:`, `env:`, `keychain:`) is refused, so a value a page or a script produced can never
- * make the runner read a secret. A script's `run` never takes them (that would put app data in a
- * shell command line): pass them in its `env`.
+ * make the runner read a secret. A script's or a suite's `run` (and a suite's `related`) never
+ * takes them (that would put app data in a shell command line): pass them in its `env`.
  */
 import fs from "node:fs";
 import type { Step } from "./contract.js";
@@ -13,10 +13,11 @@ import type { Step } from "./contract.js";
 export const INPUT = /\$\{step\.([a-z0-9][a-z0-9-]*)\.([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
 /**
- * Strings never filled: the step's own id, its output declarations and its spec file (top level),
- * and a script's shell command.
+ * Strings never filled: the step's own id, its output declarations, its spec file and its cases
+ * (top level), and a script's or a suite's shell commands.
  */
-const skip = (key: string, parent: string, depth: number) => (depth === 0 && (key === "id" || key === "outputs" || key === "spec")) || (key === "run" && parent === "script");
+const skip = (key: string, parent: string, depth: number) =>
+  (depth === 0 && (key === "id" || key === "outputs" || key === "spec" || key === "cases")) || (key === "run" && (parent === "script" || parent === "suite")) || (key === "related" && parent === "suite");
 
 /** An output value as it is kept: one line, trimmed, at most 500 characters. */
 export const cleanValue = (v: unknown): string =>
@@ -44,7 +45,7 @@ export function inputsInRun(step: unknown): string[] {
     if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === "object")
       for (const [k, x] of Object.entries(v)) {
-        if (k === "run" && typeof x === "string" && new RegExp(INPUT.source).test(x)) out.push(x);
+        if ((k === "run" || k === "related") && typeof x === "string" && new RegExp(INPUT.source).test(x)) out.push(x);
         else walk(x);
       }
   };

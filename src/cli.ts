@@ -5,7 +5,7 @@
  * soundcheck setup   [dir] [account...] [--human]    sign accounts in and save their sessions
  * soundcheck preflight [dir] [run's selection options] [--json]   what a run would find before it spends anything
  * soundcheck run     [dir] [--phase p,q] [--task t] [--check c] [--target t] [--wave w] [--area a,b] [--journey j]
- *                    [--only spec,explore] [--fresh] [--keep-going] [--no-preflight] [--json] [--events file] [--run id] [--ask] [--force]
+ *                    [--only spec,explore] [--changed file] [--fresh] [--keep-going] [--no-preflight] [--json] [--events file] [--run id] [--ask] [--force]
  * soundcheck schema                                  print where the JSON Schemas are
  */
 import fs from "node:fs";
@@ -18,6 +18,7 @@ import { Vault } from "./secrets.js";
 import { Ledger, openLedgerStore } from "./ledger.js";
 import { load, loadRunSpec, type Project } from "./load.js";
 import { catalog } from "./catalog.js";
+import { readChanged } from "./changes.js";
 import { configuredPhases, preflightOnly, run, selectPhases, mark, EXIT_CODES, type RunEvent } from "./run.js";
 import { setup } from "./setup.js";
 
@@ -26,8 +27,8 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
   soundcheck check [dir] [--setup] [--secrets]
       Validate soundcheck.yaml and its area files. --setup writes SETUP.md, the list of
       accounts, vault items and keys to create. --secrets checks each one can be read.
-  soundcheck list [dir] [--phase <p,q>] [--wave <id>] [--area <a,b>] [--case <c1,c2>]
-                  [--spec <file>] [--json]
+  soundcheck list [dir] [--phase <p,q>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
+                  [--case <c1,c2>] [--changed <file>] [--spec <file>] [--json]
       Show every unit a run would do (tasks, checks, journeys), what each checks, and
       whether it would run or is cached. --json prints it for an agent to choose from.
   soundcheck setup [dir] [account ...] [--human] [--target <t>]
@@ -40,9 +41,9 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
       when all is well, 3 when something would block.
   soundcheck run [dir] [--phase <automated,e2e,security>] [--task <t,u>] [--check <c,d>]
                  [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
-                 [--case <c1,c2>] [--spec <file>] [--only <spec,explore,script,manual,api>]
-                 [--fresh] [--keep-going] [--unit <u,v>] [--description <why>] [--no-preflight]
-                 [--json] [--events <file>] [--run <id>] [--ask] [--force]
+                 [--case <c1,c2>] [--spec <file>] [--only <spec,explore,script,manual,api,suite>]
+                 [--changed <file>] [--fresh] [--keep-going] [--unit <u,v>] [--description <why>]
+                 [--no-preflight] [--json] [--events <file>] [--run <id>] [--ask] [--force]
       Run it: the automated tasks, then e2e, then security (the configured ones, or
       --phase in the order given). --unit runs exactly those units, as list --json
       names them; --description says why, in results.json and SUMMARY.md.
@@ -50,12 +51,17 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
       and blocks only what depends on a problem; --no-preflight skips it.
       --task runs only those tasks, --check only those
       security checks (dependencies, secrets, headers, exposed); --area and the other
-      area options run only the area phases. A task whose inputs haven't changed since
+      area options run only the areas. --journey takes ids, or <area>/<journey>.
+      --changed names a file listing the files a change touched, one path per line
+      from the repository root (- reads them from stdin): only the journeys whose
+      covers match one run (and those without covers), and suite steps run only the
+      tests the change reaches. A task whose inputs haven't changed since
       it passed is cached; --fresh runs it anyway. A failed phase stops the next ones
       unless --keep-going. --json prints results.json (progress goes to stderr).
-      --events writes progress as JSON lines to a file (- for stdout), with a
-      heartbeat every 15s. Evidence and SUMMARY.md go in <dir>/.soundcheck/runs/<run>;
-      results.json is rewritten after every step.
+      --events appends progress as JSON lines to a file (- for stdout), one line per
+      event, written as it happens (docs/EVENTS.md), with a heartbeat every 15s.
+      Evidence and SUMMARY.md go in <dir>/.soundcheck/runs/<run>; results.json is
+      rewritten after every step.
       Exit code: 0 passed, 1 failed, 3 blocked, 4 paused (budget), 5 waiting for a
       person, 2 couldn't run (a bad contract, an error).
 
@@ -69,7 +75,7 @@ function parse(argv: string[]) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task", "check", "unit", "description", "events", "case", "spec"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
+      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task", "check", "unit", "description", "events", "changed", "case", "spec"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
   }
@@ -83,6 +89,18 @@ const phasesFlag = (v: string | true | undefined) => {
 };
 
 const list = (v: string | true | undefined) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined);
+
+/**
+ * --changed <file>: the files a change touched, one path per line, from the repository root (as
+ * `git diff --name-only` prints them). Blank lines and lines starting with # are ignored. `-`
+ * reads the list from stdin.
+ */
+function changedFlag(v: string | true | undefined): string[] | undefined {
+  if (v === undefined) return undefined;
+  if (v === true) throw new Error("--changed needs a file listing the changed files (one per line), or - for stdin");
+  const text = fs.readFileSync(v === "-" ? 0 : v, "utf8");
+  return readChanged(text);
+}
 
 function loadOrExit(dir: string): Project {
   const { project, problems } = load(dir);
@@ -130,6 +148,7 @@ async function main() {
         areas: list(flags.area) ?? spec?.areas,
         journeys: list(flags.journey) ?? spec?.journeys,
         cases: list(flags.case) ?? spec?.cases,
+        changed: changedFlag(flags.changed),
         target: str("target") ?? spec?.target,
         fresh: flags.fresh === true || spec?.fresh === true,
       };
@@ -142,14 +161,14 @@ async function main() {
       console.log(`Phases: ${c.phases.join(" → ") || "none"}${configuredPhases(p).length > c.phases.length ? ` (configured: ${configuredPhases(p).join(", ")})` : ""}`);
       let heading = "";
       for (const u of c.units) {
-        const h = u.kind === "task" ? `automated: the project's own tests (in ${path.relative(process.cwd(), path.resolve(p.dir, p.master.root)) || "."})` : u.kind === "check" ? "security checks" : `${u.phase === "security" ? "security " : ""}${u.area!.id}: ${u.area!.title}`;
+        const h = u.kind === "task" ? `automated: the project's own tests (in ${path.relative(process.cwd(), path.resolve(p.dir, p.master.root)) || "."})` : u.kind === "check" ? "security checks" : `${u.area!.kind === "e2e" ? "" : `${u.area!.kind} `}${u.area!.id}: ${u.area!.title}`;
         if (h !== heading) console.log(`\n${(heading = h)}`);
         const state = `[${u.state}: ${u.why}]`;
         if (u.kind === "task") console.log(`  ${u.id}${u.needs ? ` (needs ${u.needs.join(", ")})` : ""}: ${u.steps![0].what.slice(0, 80)} ${state}`);
         else if (u.kind === "check") console.log(`  ${u.id}${u.title ? ` (${u.title})` : ""} ${state}`);
         else console.log(`  ${u.id}${u.as ? ` (as ${u.as})` : ""}${u.onDemand ? ` [on demand: --unit ${u.unit}]` : ""}${u.title ? `: ${u.title}` : ""} ${state}`);
         if (u.description) console.log(`      ${u.description}`);
-        if (u.kind === "journey") for (const st of u.steps!) console.log(`    ${st.n}. ${st.kind}: ${st.what.slice(0, 100)}${st.cases?.length ? ` [${st.cases.join(", ")}]` : ""}${st.description ? `\n         ${st.description}` : ""}`);
+        if (u.kind === "journey") for (const st of u.steps!) console.log(`    ${st.n}. ${st.kind}${st.cases?.length ? ` [${st.cases.join(", ")}]` : ""}${st.severity ? ` (${st.severity})` : ""}: ${st.what.slice(0, 100)}${st.description ? `\n         ${st.description}` : ""}`);
       }
       return;
     }
@@ -173,6 +192,7 @@ async function main() {
         wave: str("wave"),
         areas: list(flags.area),
         journeys: list(flags.journey),
+        changed: changedFlag(flags.changed),
         kinds: list(flags.only) as StepKind[] | undefined,
         log: json ? (l) => console.error(l) : (l) => console.log(l),
       });
@@ -191,8 +211,9 @@ async function main() {
       const events = flags.events;
       if (events === true) throw new Error("--events needs a file, or - for stdout");
       if (events === "-" && json) throw new Error("--events - and --json both want stdout: give --events a file");
+      // Append-only, one write per line, no buffer in between: a host can follow the file live.
       const fd = events === undefined ? null : events === "-" ? 1 : fs.openSync(events, "a");
-      const onEvent = fd === null ? undefined : (e: RunEvent) => fs.writeSync(fd, JSON.stringify(e) + "\n");
+      const onEvent = fd === null ? undefined : (e: RunEvent) => void fs.writeSync(fd, JSON.stringify(e) + "\n");
       const r = await run(p, {
         phases: phasesFlag(flags.phase) ?? spec?.phases,
         tasks: list(flags.task) ?? spec?.tasks,
@@ -209,6 +230,7 @@ async function main() {
         journeys: list(flags.journey) ?? spec?.journeys,
         cases: list(flags.case) ?? spec?.cases,
         spec: spec ? { ...spec, ...(specFile ? { file: specFile } : {}) } : undefined,
+        changed: changedFlag(flags.changed),
         kinds,
         ask: flags.ask === true,
         force: flags.force === true || spec?.force === true,

@@ -9,12 +9,12 @@
  */
 import { ago, coversOf, deployedVersion, planJourney, type Deployed } from "./changes.js";
 import type { RunContext } from "./context.js";
-import type { PhaseId, Step, StepKind } from "./contract.js";
+import type { AreaKind, PhaseId, Step, StepKind } from "./contract.js";
 import type { Ledger } from "./ledger.js";
 import { targetOf, type Project } from "./load.js";
 import { planAutomated } from "./runners/automated.js";
 import { CHECK_DESCRIPTIONS, planSecurity } from "./runners/security.js";
-import { kindOf, recheckCommand, selectAreas, selectPhases, selectStepsForCases, type RunOptions } from "./run.js";
+import { journeySelected, journeyTouched, kindOf, recheckCommand, selectAreas, selectPhases, selectStepsForCases, type RunOptions } from "./run.js";
 import { Vault } from "./secrets.js";
 
 export interface CatalogStep {
@@ -24,6 +24,7 @@ export interface CatalogStep {
   description?: string;
   /** Test case IDs the step covers. */
   cases?: string[];
+  severity?: string;
   /** The step's goal, command, spec or call, on one line. */
   what: string;
 }
@@ -36,7 +37,7 @@ export interface CatalogUnit {
   title?: string;
   description?: string;
   /** For a journey: its area. */
-  area?: { id: string; title: string; description?: string };
+  area?: { id: string; title: string; kind: AreaKind; description?: string };
   /** Globs whose change makes it run again: a task's or check's inputs, a journey's covers. */
   inputs?: string[];
   needs?: string[];
@@ -62,17 +63,17 @@ export interface Catalog {
 const line = (s: string) => s.split("\n")[0].trim().slice(0, 160);
 
 export function stepWhat(s: Step): string {
-  return line("spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : "api" in s ? `${s.api.method} ${s.api.url}` : `${s.manual.checklist.length} checks for ${s.manual.who}`);
+  return line("spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : "api" in s ? `${s.api.method} ${s.api.url}` : "suite" in s ? s.suite.run : `${s.manual.checklist.length} checks for ${s.manual.who}`);
 }
 
-export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "phases" | "tasks" | "checks" | "wave" | "areas" | "journeys" | "cases" | "target" | "fresh"> = {}): Promise<Catalog> {
+export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "phases" | "tasks" | "checks" | "wave" | "areas" | "journeys" | "cases" | "target" | "fresh" | "changed"> = {}): Promise<Catalog> {
   const phases = selectPhases(p, o);
   const units: CatalogUnit[] = [];
   const areaPicked = !!(o.wave || o.areas?.length || o.journeys?.length || o.cases?.length);
   const vault = new Vault(p.master.vault);
   const deployed = new Map<string, Promise<Deployed>>();
   for (const ph of phases) {
-    if (ph === "automated") {
+    if (ph === "automated" && p.master.automated && (!areaPicked || o.tasks?.length)) {
       for (const t of await planAutomated(p, ledger, { only: o.tasks, fresh: o.fresh }))
         units.push({
           unit: t.unit,
@@ -89,7 +90,6 @@ export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "p
             : { state: "runs" as const, why: t.fingerprint ? `${t.files} input files changed, or not passed yet` : "no `inputs`: always runs" }),
           recheck: recheckCommand(p, o, ["--unit", t.unit]),
         });
-      continue;
     }
     if (ph === "security" && p.master.security && !areaPicked)
       for (const c of await planSecurity(p, ledger, { only: o.checks, fresh: o.fresh }))
@@ -107,10 +107,11 @@ export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "p
               : { state: "runs" as const, why: c.live ? "checks the target: always runs" : `${c.files} files changed, or not passed yet` }),
           recheck: recheckCommand(p, o, ["--unit", c.unit]),
         });
-    if (o.checks?.length) continue;
+    if (o.checks?.length || o.tasks?.length) continue;
     for (const a of selectAreas(p, { wave: o.wave, areas: o.areas, force: true }).filter((x) => x.phase === ph))
       for (const j of a.journeys) {
-        if (o.journeys?.length && !o.journeys.includes(j.id)) continue;
+        if (o.journeys?.length && !journeySelected(o, ph, a, j)) continue;
+        if (!journeyTouched(p, a, j, o.changed)) continue;
         // With cases: only journeys with a step for one, and only those steps (and what they use).
         const picked = o.cases?.length ? selectStepsForCases(j, new Set(o.cases)) : null;
         if (picked && !picked.size) continue;
@@ -120,8 +121,8 @@ export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "p
         if (covers.length) {
           const t = targetOf(p, j.target ?? o.target);
           const ctx = { project: p, vault, inbox: null, run: "list", stateDir: "", outDir: "", target: t } as RunContext;
-          if (!deployed.has(t.key)) deployed.set(t.key, deployedVersion(ctx));
-          const plan = await planJourney(ctx, ph, a, j, await deployed.get(t.key)!, ledger, o.fresh);
+          if (ph !== "automated" && !deployed.has(t.key)) deployed.set(t.key, deployedVersion(ctx));
+          const plan = await planJourney(ctx, ph, a, j, ph === "automated" ? { mode: "checkout" } : await deployed.get(t.key)!, ledger, o.fresh);
           state = plan.cached
             ? { state: "cached", why: `unchanged since run ${plan.cached.run}, ${ago(plan.cached.at)} ago`, cachedFrom: plan.cached.run }
             : { state: "runs", why: plan.why ?? `no pass on its ${plan.files} covered file${plan.files === 1 ? "" : "s"} as they are now, within ${p.master.changes.ttl}` };
@@ -133,18 +134,20 @@ export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "p
           id: j.id,
           ...(j.title ? { title: j.title } : {}),
           ...(j.description ? { description: j.description } : {}),
-          area: { id: a.id, title: a.title, ...(a.description ? { description: a.description } : {}) },
+          area: { id: a.id, title: a.title, kind: a.kind, ...(a.description ? { description: a.description } : {}) },
           ...(covers.length ? { inputs: covers } : {}),
           ...(j.as ? { as: j.as } : {}),
           ...(j.target ? { target: j.target } : {}),
           ...(j.onDemand ? { onDemand: true } : {}),
-          steps: j.steps.flatMap((s, i) => (picked && !picked.has(i) ? [] : [{ n: i + 1, kind: kindOf(s), ...(s.id ? { id: s.id } : {}), ...(s.description ? { description: s.description } : {}), ...(s.cases?.length ? { cases: s.cases } : {}), what: stepWhat(s) }])),
+          steps: j.steps.flatMap((s, i) => (picked && !picked.has(i) ? [] : [{ n: i + 1, kind: kindOf(s), ...(s.id ? { id: s.id } : {}), ...(s.description ? { description: s.description } : {}), ...(s.cases?.length ? { cases: s.cases } : {}), ...(s.severity ? { severity: s.severity } : {}), what: stepWhat(s) }])),
           ...state,
           recheck: recheckCommand(p, o, ["--unit", unit]),
         });
       }
   }
-  return { project: p.master.name, ...(p.master.app.notes ? { app: p.master.app.notes.trim() } : {}), phases, units };
+  // As a run: the automated phase only when it has something to do.
+  const doing = phases.filter((ph) => ph !== "automated" || units.some((u) => u.phase === ph) || !!o.phases?.includes(ph));
+  return { project: p.master.name, ...(p.master.app.notes ? { app: p.master.app.notes.trim() } : {}), phases: doing, units };
 }
 
 /** Checks `units` against the contract and sorts them by what selects them in a run. */

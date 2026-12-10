@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="3" failures="1" errors="0" time="0.136">
+  <testsuite name="math" errors="0" failures="1" skipped="1" timestamp="2026-12-10T07:51:49" time="0.087" tests="3">
+    <testcase classname="math adds" name="math adds" time="0">
+    </testcase>
+    <testcase classname="math subtracts &amp; &lt;compares&gt;" name="math subtracts &amp; &lt;compares&gt;" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 5
+Received: 4
+    at Object.toBe (/work/math/js/math.test.js:4:60)
+    at Promise.finally.completed (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:1834:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:1774:10)
+    at _callCircusTest (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:1167:40)
+    at processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at _runTestInContext (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:1103:3)
+    at runTestWithContext (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:996:5)
+    at _runTestsForDescribeBlockOnce (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:1008:11)
+    at _runTestsForDescribeBlock (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at _runTestsForDescribeBlockOnce (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:1003:11)
+    at _runTestsForDescribeBlock (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:824:5)
+    at run (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:789:3)
+    at runAndTransformResultsToJestFormat (/work/math/node_modules/jest-circus/build/jestAdapterInit.js:2300:21)
+    at jestAdapter (/work/math/node_modules/jest-circus/build/runner.js:111:19)
+    at runTestInternal (/work/math/node_modules/jest-runner/build/index.js:247:16)
+    at runTest (/work/math/node_modules/jest-runner/build/index.js:315:7)</failure>
+    </testcase>
+    <testcase classname="math divides" name="math divides" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+</testsuites>

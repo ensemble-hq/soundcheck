@@ -87,7 +87,8 @@
           "explore",
           "script",
           "manual",
-          "api"
+          "api",
+          "suite"
         ]
       }
     },

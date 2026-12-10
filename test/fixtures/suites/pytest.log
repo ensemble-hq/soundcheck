@@ -1,0 +1,20 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.9.6, pytest-8.4.2, pluggy-1.6.0
+rootdir: /work/math/py
+collected 3 items
+
+test_math.py .Fs                                                         [100%]
+
+=================================== FAILURES ===================================
+________________________________ test_subtracts ________________________________
+
+    def test_subtracts():
+>       assert 2 + 2 == 5, "subtracts & <compares>"
+E       AssertionError: subtracts & <compares>
+E       assert (2 + 2) == 5
+
+test_math.py:5: AssertionError
+- generated xml file: /work/math/out/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED test_math.py::test_subtracts - AssertionError: subtracts & <compares>
+==================== 1 failed, 1 passed, 1 skipped in 0.02s ====================

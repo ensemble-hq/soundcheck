@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="3" failures="1" skipped="1">
+	<testsuite name="example.com/mathx" tests="3" failures="1" errors="0" id="0" hostname="Mac" skipped="1" time="0.196" timestamp="2026-12-10T09:03:20+01:00">
+		<testcase name="TestAdds" classname="example.com/mathx" time="0.000"></testcase>
+		<testcase name="TestSubtracts" classname="example.com/mathx" time="0.000">
+			<failure message="Failed"><![CDATA[    math_test.go:4: expected 5, got 4]]></failure>
+		</testcase>
+		<testcase name="TestDivides" classname="example.com/mathx" time="0.000">
+			<skipped message="Skipped"><![CDATA[    math_test.go:5: later]]></skipped>
+		</testcase>
+	</testsuite>
+</testsuites>

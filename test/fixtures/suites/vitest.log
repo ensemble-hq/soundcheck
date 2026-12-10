@@ -1,0 +1,37 @@
+
+ RUN  v5.1.2 /work/math/js
+
+ ❯ math.vitest.test.mjs (3 tests | 1 failed | 1 skipped) 4ms
+   ❯ math (3)
+     ✓ adds 1ms
+     × subtracts & <compares> 3ms
+     ↓ divides
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  math.vitest.test.mjs > math > subtracts & <compares>
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ math.vitest.test.mjs:5:60
+      3| describe("math", () => {
+      4|   test("adds", () => { expect(add(1, 2)).toBe(3); });
+      5|   test("subtracts & <compares>", () => { expect(add(2, 2)).toBe(5); });
+       |                                                            ^
+      6|   test.skip("divides", () => {});
+      7| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed | 1 skipped (3)
+   Start at  08:51:49
+   Duration  86ms (transform 49%, import 25%, tests 19%, worker 7%)
+
+JUNIT report written to /work/math/out/vitest-junit.xml

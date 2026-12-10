@@ -15,7 +15,10 @@ import { readOutputs } from "../steps.js";
 import type { StepContext, StepResult } from "./types.js";
 
 export function soundcheckEnv(sc: StepContext): Record<string, string> {
+  const step = sc.journey.steps[sc.index];
   return {
+    ...(step?.cases?.length ? { SOUNDCHECK_CASES: step.cases.join(",") } : {}),
+    ...(step?.severity ? { SOUNDCHECK_SEVERITY: step.severity } : {}),
     SOUNDCHECK_PROJECT: sc.ctx.project.dir,
     SOUNDCHECK_TARGET: sc.ctx.target.key,
     SOUNDCHECK_RUN: sc.ctx.run,

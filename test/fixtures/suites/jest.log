@@ -1,0 +1,28 @@
+FAIL ./math.test.js
+  math
+    ✓ adds
+    ✕ subtracts & <compares> (1 ms)
+    ○ skipped divides
+
+  ● math › subtracts & <compares>
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 5
+    Received: 4
+
+      2 | describe("math", () => {
+      3 |   test("adds", () => { expect(add(1, 2)).toBe(3); });
+    > 4 |   test("subtracts & <compares>", () => { expect(add(2, 2)).toBe(5); });
+        |                                                            ^
+      5 |   test.skip("divides", () => {});
+      6 | });
+      7 |
+
+      at Object.toBe (math.test.js:4:60)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 skipped, 1 passed, 3 total
+Snapshots:   0 total
+Time:        0.138 s
+Ran all test suites.

@@ -7,15 +7,19 @@
  * from its area, journey and title). Within a run, a finding is filed once. With GitHub issues,
  * one that already has an open issue (its fingerprint is in the issue's body) isn't opened again:
  * the finding links to it, marked `known`. SOUNDCHECK_GITHUB_API points at GitHub Enterprise.
+ *
+ * A finding for a step that carries `cases` (IDs from the project's own test plan) carries them
+ * too: its issue's title starts with them (`[D-01, D-02] …`) and its body lists them.
  */
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { RunContext } from "./context.js";
+import type { Severity } from "./contract.js";
 import { redact, resolveRef } from "./secrets.js";
 
-export type Severity = "blocker" | "major" | "minor" | "note";
+export type { Severity };
 
 const SEVERITY_RANK: Record<Severity, number> = { blocker: 4, major: 3, minor: 2, note: 1 };
 
@@ -58,7 +62,8 @@ const seen = new Map<string, Set<string>>();
 
 const clean = (v: unknown): unknown => (typeof v === "string" ? redact(v) : Array.isArray(v) ? v.map(clean) : v);
 
-export async function fileFinding(ctx: RunContext, f: Finding): Promise<Filed> {
+export async function fileFinding(ctx: RunContext, finding: Finding): Promise<Filed> {
+  const f = withCases(finding);
   const out = Object.fromEntries(Object.entries({ ...f, run: ctx.run, at: new Date().toISOString(), fingerprint: fingerprintOf(f) }).map(([k, v]) => [k, clean(v)])) as unknown as Filed;
   const runSeen = seen.get(ctx.run) ?? new Set<string>();
   seen.set(ctx.run, runSeen);
@@ -79,7 +84,18 @@ export async function fileFinding(ctx: RunContext, f: Finding): Promise<Filed> {
     }
   }
   fs.appendFileSync(path.join(ctx.outDir, "findings.jsonl"), JSON.stringify(out) + "\n");
+  try {
+    ctx.onFinding?.(out);
+  } catch {}
   return out;
+}
+
+/** The finding without an empty `cases`. */
+function withCases(f: Finding): Finding {
+  const cases = f.cases?.filter(Boolean);
+  if (cases?.length) return { ...f, cases };
+  const { cases: _, ...rest } = f;
+  return rest;
 }
 
 /** The finding's fingerprint: a short hash of its own, or of its area, journey and title. */
