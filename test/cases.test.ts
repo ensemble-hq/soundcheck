@@ -52,22 +52,23 @@ const failing = [
   '      - script: { run: "exit 1" }',
 ].join("\n");
 
-test("a failed step with cases and a severity is filed as a finding at it; one without them isn't (as before)", async () => {
+test("a failed step that filed nothing is filed as a finding at its severity (default major), with its cases", async () => {
   const { project: p } = load(project(masterYaml("http://127.0.0.1:9"), { web: failing }));
   const r = await run(p!, quiet);
   const [signup, plain] = r.records;
   assert.deepEqual([signup.cases, signup.severity, signup.findings], [["D-01", "D-02"], "minor", 1]);
-  assert.equal(plain.findings, undefined);
+  assert.equal(plain.findings, 1);
   const f = readFindings(r.ctx.outDir);
-  assert.equal(f.length, 1);
-  assert.deepEqual([f[0].title, f[0].severity, f[0].cases, f[0].what, f[0].expected, f[0].step], ["D-01, D-02: script step 1 of Sign up failed", "minor", ["D-01", "D-02"], "no account made", "An account is made.", 0]);
+  assert.equal(f.length, 2);
+  assert.deepEqual([f[0].title, f[0].severity, f[0].cases, f[0].what, f[0].step, f[0].by], ["Step 1 (script) failed", "minor", ["D-01", "D-02"], "no account made", 0, "runner"]);
+  assert.deepEqual([f[1].journey, f[1].severity, "cases" in f[1]], ["plain", "major", false]);
   const results = JSON.parse(fs.readFileSync(path.join(r.ctx.outDir, "results.json"), "utf8"));
   assert.deepEqual(results.steps[0].cases, ["D-01", "D-02"]);
   assert.equal(results.steps[0].areaKind, "e2e");
   const summary = fs.readFileSync(path.join(r.ctx.outDir, "SUMMARY.md"), "utf8");
-  assert.match(summary, /\| Area \| Journey \| Step \| Cases \| Result \|/);
-  assert.match(summary, /\| web \| signup \| 1 script \| D-01, D-02 \| ✗ failed \|/);
-  assert.match(summary, /\*\*minor\*\* D-01, D-02: script step 1 of Sign up failed/);
+  assert.match(summary, /\| Area \| Journey \| Step \| Result \| Cases \| Tokens \| Summary \|/);
+  assert.match(summary, /\| web \| signup \| 1 script \| ✗ failed \| D-01, D-02 \|/);
+  assert.match(summary, /\*\*minor\*\* \[D-01, D-02\] Step 1 \(script\) failed/);
   // A second run files the same problem under the same fingerprint.
   const again = await run(p!, quiet);
   assert.equal(readFindings(again.ctx.outDir)[0].fingerprint, f[0].fingerprint);
@@ -80,12 +81,12 @@ test("the catalog lists each step's cases and severity", async () => {
   assert.equal(c.units[0].area!.kind, "e2e");
 });
 
-test("fileFinding: the cases start the title once, and an empty list is dropped", async () => {
+test("fileFinding: cases are kept beside the title, and an empty list is dropped", async () => {
   const { project: p } = load(project(masterYaml("http://127.0.0.1:9"), { web: one("web") }));
   const ctx = makeContext(p!, { run: `cases-${Date.now()}` });
-  const a = await fileFinding(ctx, { title: "A-1: already there", severity: "note", what: "x", cases: ["A-1"] });
+  const a = await fileFinding(ctx, { title: "a problem", severity: "note", what: "x", cases: ["A-1"] });
   const b = await fileFinding(ctx, { title: "no cases", severity: "note", what: "x", cases: [] });
-  assert.equal(a.title, "A-1: already there");
+  assert.deepEqual([a.title, a.cases], ["a problem", ["A-1"]]);
   assert.equal(b.title, "no cases");
   assert.equal("cases" in b, false);
 });
@@ -111,6 +112,6 @@ test("an explore agent's findings are never lower than its step's severity, and 
   const r = await run(p!, { ...quiet, preflight: false });
   assert.equal(r.records[0].status, "failed");
   assert.equal(r.records[0].findings, 2, "its own findings: no extra one for the failed step");
-  const f = readFindings(r.ctx.outDir).map((x) => `${x.severity} ${x.title}`);
-  assert.deepEqual(f, ["major H-07: Heading is small", "blocker H-07: Page crashed"]);
+  const f = readFindings(r.ctx.outDir).map((x) => `${x.severity} ${x.title} ${x.cases}`);
+  assert.deepEqual(f, ["major Heading is small H-07", "blocker Page crashed H-07"]);
 });

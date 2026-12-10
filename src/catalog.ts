@@ -14,7 +14,7 @@ import type { Ledger } from "./ledger.js";
 import { targetOf, type Project } from "./load.js";
 import { planAutomated } from "./runners/automated.js";
 import { CHECK_DESCRIPTIONS, planSecurity } from "./runners/security.js";
-import { journeySelected, journeyTouched, kindOf, recheckCommand, selectAreas, selectPhases, type RunOptions } from "./run.js";
+import { journeySelected, journeyTouched, kindOf, recheckCommand, selectAreas, selectPhases, selectStepsForCases, type RunOptions } from "./run.js";
 import { Vault } from "./secrets.js";
 
 export interface CatalogStep {
@@ -22,7 +22,7 @@ export interface CatalogStep {
   kind: StepKind;
   id?: string;
   description?: string;
-  /** Case IDs from the project's own test plan. */
+  /** Test case IDs the step covers. */
   cases?: string[];
   severity?: string;
   /** The step's goal, command, spec or call, on one line. */
@@ -66,10 +66,10 @@ export function stepWhat(s: Step): string {
   return line("spec" in s ? s.spec : "explore" in s ? s.explore.goal : "script" in s ? s.script.run : "api" in s ? `${s.api.method} ${s.api.url}` : "suite" in s ? s.suite.run : `${s.manual.checklist.length} checks for ${s.manual.who}`);
 }
 
-export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "phases" | "tasks" | "checks" | "wave" | "areas" | "journeys" | "target" | "fresh" | "changed"> = {}): Promise<Catalog> {
+export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "phases" | "tasks" | "checks" | "wave" | "areas" | "journeys" | "cases" | "target" | "fresh" | "changed"> = {}): Promise<Catalog> {
   const phases = selectPhases(p, o);
   const units: CatalogUnit[] = [];
-  const areaPicked = !!(o.wave || o.areas?.length || o.journeys?.length);
+  const areaPicked = !!(o.wave || o.areas?.length || o.journeys?.length || o.cases?.length);
   const vault = new Vault(p.master.vault);
   const deployed = new Map<string, Promise<Deployed>>();
   for (const ph of phases) {
@@ -112,6 +112,9 @@ export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "p
       for (const j of a.journeys) {
         if (o.journeys?.length && !journeySelected(o, ph, a, j)) continue;
         if (!journeyTouched(p, a, j, o.changed)) continue;
+        // With cases: only journeys with a step for one, and only those steps (and what they use).
+        const picked = o.cases?.length ? selectStepsForCases(j, new Set(o.cases)) : null;
+        if (picked && !picked.size) continue;
         const unit = `${ph}:${a.id}/${j.id}`;
         const covers = coversOf(a, j);
         let state: Pick<CatalogUnit, "state" | "why" | "cachedFrom"> = { state: "runs", why: "no `covers`: always runs" };
@@ -136,7 +139,7 @@ export async function catalog(p: Project, ledger: Ledger, o: Pick<RunOptions, "p
           ...(j.as ? { as: j.as } : {}),
           ...(j.target ? { target: j.target } : {}),
           ...(j.onDemand ? { onDemand: true } : {}),
-          steps: j.steps.map((s, i) => ({ n: i + 1, kind: kindOf(s), ...(s.id ? { id: s.id } : {}), ...(s.description ? { description: s.description } : {}), ...(s.cases?.length ? { cases: s.cases } : {}), ...(s.severity ? { severity: s.severity } : {}), what: stepWhat(s) })),
+          steps: j.steps.flatMap((s, i) => (picked && !picked.has(i) ? [] : [{ n: i + 1, kind: kindOf(s), ...(s.id ? { id: s.id } : {}), ...(s.description ? { description: s.description } : {}), ...(s.cases?.length ? { cases: s.cases } : {}), ...(s.severity ? { severity: s.severity } : {}), what: stepWhat(s) }])),
           ...state,
           recheck: recheckCommand(p, o, ["--unit", unit]),
         });

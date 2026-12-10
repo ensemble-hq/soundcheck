@@ -1,7 +1,8 @@
 /**
  * RFC 6238 TOTP (SHA-1, 6 digits, 30 s), for vaults that hand over a seed instead of a code
- * (`E2E_VAULT=keychain` or `env`). GitHub, Linear, Slack and Google authenticator seeds all use
- * these defaults. The seed is the base32 string a site shows under "can't scan the QR code".
+ * (Bitwarden Secrets Manager, macOS keychain, or environment). GitHub, Linear, Slack and Google
+ * authenticator seeds all use these defaults. The seed is the base32 string a site shows under
+ * "can't scan the QR code".
  */
 import { createHmac } from "node:crypto";
 

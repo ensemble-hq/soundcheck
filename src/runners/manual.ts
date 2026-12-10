@@ -8,7 +8,7 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import type { z } from "zod";
 import type { ManualStep } from "../contract.js";
-import { fileFinding } from "../findings.js";
+import { fileFinding, maxSeverity } from "../findings.js";
 import type { StepContext, StepResult } from "./types.js";
 
 export async function runManual(sc: StepContext, step: z.infer<typeof ManualStep>, ask: boolean): Promise<StepResult> {
@@ -26,7 +26,16 @@ export async function runManual(sc: StepContext, step: z.infer<typeof ManualStep
       const a = (await rl.question(`  ${c}\n    ok? [y/n/s=skip] `)).trim().toLowerCase();
       if (a.startsWith("n")) {
         const what = (await rl.question("    what happened? ")).trim();
-        await fileFinding(sc.ctx, { title: c, severity: step.severity ?? "major", what: what || "Failed a manual check.", area: sc.area.id, journey: sc.journey.id, step: sc.index, by: m.who, ...(step.cases?.length ? { cases: step.cases } : {}) });
+        await fileFinding(sc.ctx, {
+          title: c,
+          severity: maxSeverity("major", sc.severity),
+          ...(sc.cases?.length ? { cases: sc.cases } : {}),
+          what: what || "Failed a manual check.",
+          area: sc.area.id,
+          journey: sc.journey.id,
+          step: sc.index,
+          by: m.who,
+        });
         failed++;
       }
     }

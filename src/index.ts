@@ -6,7 +6,7 @@ export { Inbox, codeIn, linksTo, linksIn, httpMessage, type Message } from "./in
 export { totp, hotp, base32Decode } from "./totp.js";
 export { openSession, saveSession, guard, allowedHosts, hostAllowed } from "./browser.js";
 export { signInApp, signInIntegration } from "./signin.js";
-export { fileFinding, fingerprintOf, readFindings, atLeast, raise, SEVERITIES, type Finding, type Filed } from "./findings.js";
+export { fileFinding, fingerprintOf, readFindings, maxSeverity, type Finding, type Filed } from "./findings.js";
 export { run, preflightOnly, selectAreas, selectPhases, configuredPhases, kindOf, runStatus, unitStatus, journeySelected, journeyTouched, EXIT_CODES, type RunOptions, type RunResult, type RunStatus, type StepRecord, type PhaseRecord } from "./run.js";
 export { RunEventSchema, StepRecordSchema, FindingSchema, EVENTS_VERSION, type RunEvent, type EventBody } from "./events.js";
 export { parseResults, parseJunit, parseTap, parseJestJson, parseLog, parseProgress, reportKindOf, runnerOf, stripAnsi, totalOf, TEST_LIMITS, type ParsedResults, type TestFailure, type TestRunner, type Progress as TestProgress } from "./results.js";

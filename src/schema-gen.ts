@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { Area, Master } from "./contract.js";
+import { Area, Master, RunSpec } from "./contract.js";
 import { RunEventSchema } from "./events.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -15,5 +15,6 @@ const write = (name: string, title: string, schema: z.ZodType, io: "input" | "ou
 };
 write("soundcheck.schema.json", "Soundcheck master file (soundcheck.yaml)", Master);
 write("area.schema.json", "Soundcheck area file (areas/*.yaml)", Area);
+write("run-spec.schema.json", "Soundcheck run spec (runs/*.yaml)", RunSpec);
 write("events.schema.json", "Soundcheck run event (one line of --events)", RunEventSchema, "output", "One JSON object per line of the file `soundcheck run --events <file>` appends to. See docs/EVENTS.md.");
-console.log(`wrote ${path.relative(process.cwd(), dir)}/soundcheck.schema.json, area.schema.json and events.schema.json`);
+console.log(`wrote ${path.relative(process.cwd(), dir)}/soundcheck.schema.json, area.schema.json, run-spec.schema.json and events.schema.json`);

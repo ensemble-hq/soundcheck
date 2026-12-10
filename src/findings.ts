@@ -8,30 +8,30 @@
  * one that already has an open issue (its fingerprint is in the issue's body) isn't opened again:
  * the finding links to it, marked `known`. SOUNDCHECK_GITHUB_API points at GitHub Enterprise.
  *
- * A finding for a step that carries `cases` (IDs from the project's own test plan) has a title
- * that starts with them (`D-01, D-02: …`), and its issue lists them.
+ * A finding for a step that carries `cases` (IDs from the project's own test plan) carries them
+ * too: its issue's title starts with them (`[D-01, D-02] …`) and its body lists them.
  */
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import type { z } from "zod";
 import type { RunContext } from "./context.js";
-import type { Severity as SeverityEnum } from "./contract.js";
+import type { Severity } from "./contract.js";
 import { redact, resolveRef } from "./secrets.js";
 
-export type Severity = z.infer<typeof SeverityEnum>;
+export type { Severity };
 
-/** Worst first. */
-export const SEVERITIES: readonly Severity[] = ["blocker", "major", "minor", "note"];
-/** Whether `s` is `floor` or worse. */
-export const atLeast = (s: Severity, floor: Severity) => SEVERITIES.indexOf(s) <= SEVERITIES.indexOf(floor);
-/** `s`, raised to `floor` when it is lower. */
-export const raise = (s: Severity, floor?: Severity): Severity => (floor && !atLeast(s, floor) ? floor : s);
+const SEVERITY_RANK: Record<Severity, number> = { blocker: 4, major: 3, minor: 2, note: 1 };
+
+export function maxSeverity(a: Severity, b?: Severity): Severity {
+  if (!b) return a;
+  return SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b;
+}
 
 export interface Finding {
   title: string;
   severity: Severity;
+  cases?: string[];
   what: string;
   expected?: string;
   steps?: string[];
@@ -42,8 +42,6 @@ export interface Finding {
   url?: string;
   evidence?: string[];
   by?: string;
-  /** IDs of the cases (from the project's own test plan) the step carries: the title starts with them. */
-  cases?: string[];
   /**
    * Names the finding across runs: the same problem found again has the same fingerprint, so it
    * isn't filed twice. Default: from its area, journey and title.
@@ -92,15 +90,12 @@ export async function fileFinding(ctx: RunContext, finding: Finding): Promise<Fi
   return out;
 }
 
-/** The finding with its title starting with its cases, once. */
+/** The finding without an empty `cases`. */
 function withCases(f: Finding): Finding {
   const cases = f.cases?.filter(Boolean);
-  if (!cases?.length) {
-    const { cases: _, ...rest } = f;
-    return rest;
-  }
-  const prefix = `${cases.join(", ")}: `;
-  return { ...f, cases, title: f.title.startsWith(prefix) ? f.title : `${prefix}${f.title}` };
+  if (cases?.length) return { ...f, cases };
+  const { cases: _, ...rest } = f;
+  return rest;
 }
 
 /** The finding's fingerprint: a short hash of its own, or of its area, journey and title. */
@@ -154,9 +149,10 @@ export function readFindings(outDir: string): Filed[] {
 }
 
 async function openIssue(ctx: RunContext, cfg: { repo: string; label: string; token?: string }, f: Filed): Promise<string> {
+  const casesLine = f.cases?.length ? ` · cases ${f.cases.join(", ")}` : "";
+  const titlePrefix = f.cases?.length ? `[${f.cases.join(", ")}] ` : "";
   const body = [
-    `**${f.severity}** · ${[f.area, f.journey].filter(Boolean).join(" / ")}${f.step !== undefined ? ` · step ${f.step + 1}` : ""}${f.account ? ` · as ${f.account}` : ""}`,
-    f.cases?.length ? `\n**Cases:** ${f.cases.join(", ")}` : "",
+    `**${f.severity}** · ${[f.area, f.journey].filter(Boolean).join(" / ")}${f.step !== undefined ? ` · step ${f.step + 1}` : ""}${f.account ? ` · as ${f.account}` : ""}${casesLine}`,
     "",
     f.what,
     f.expected ? `\n**Expected:** ${f.expected}` : "",
@@ -166,7 +162,7 @@ async function openIssue(ctx: RunContext, cfg: { repo: string; label: string; to
     `\nRun \`${f.run}\`${f.by ? `, reported by ${f.by}` : ""}. Filed by Soundcheck.`,
     `<!-- soundcheck:fingerprint=${f.fingerprint} -->`,
   ].join("\n");
-  const payload = { title: `[${f.severity}] ${f.title}`, body, labels: [cfg.label, `severity:${f.severity}`] };
+  const payload = { title: `[${f.severity}] ${titlePrefix}${f.title}`, body, labels: [cfg.label, `severity:${f.severity}`] };
   const token = cfg.token ? resolveRef(cfg.token, ctx.vault).reveal() : process.env.GITHUB_TOKEN;
   if (token) {
     const res = await fetch(`${api()}/repos/${cfg.repo}/issues`, {

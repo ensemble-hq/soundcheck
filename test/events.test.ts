@@ -136,7 +136,7 @@ test("a whole run's events: valid, numbered, nested, with progress, findings, ki
       "unit e2e:web/ok",
       "  0: passed",
       "unit e2e:web/items",
-      "  finding blocker D-01, D-02: api step 1 of items failed",
+      "  finding blocker Step 1 (api) failed",
       "  0: failed",
       "  1: skipped",
       "phase security",

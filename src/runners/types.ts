@@ -1,4 +1,4 @@
-import type { Area, Journey } from "../contract.js";
+import type { Area, Journey, Severity } from "../contract.js";
 import type { RunContext } from "../context.js";
 import type { FailedTest } from "../junit.js";
 import type { Progress, TestFailure } from "../results.js";
@@ -11,6 +11,8 @@ export interface StepContext {
   journey: Journey;
   index: number;
   account?: string;
+  cases?: string[];
+  severity?: Severity;
   /** Where this step's evidence goes. */
   dir: string;
   spend: Spend;

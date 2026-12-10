@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { globSync } from "tinyglobby";
 import YAML from "yaml";
-import { Area, Master, type TypedCheck } from "./contract.js";
+import { Area, Master, RunSpec, type TypedCheck } from "./contract.js";
 import { inputsInRun, inputsOf } from "./steps.js";
 
 export interface Problem {
@@ -87,6 +87,7 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
     if (integ.kind === "github" && !m.vault) problems.push({ file: masterFile, where: `integrations.${iid}`, message: "github signs in with a password and TOTP from the vault: add `vault`" });
   }
   for (const w of m.waves) for (const a of w.areas) need(areaFiles.has(a), masterFile, `waves.${w.id}`, `no area "${a}"`);
+  if (m.navigator) need(!!m.models[m.navigator], masterFile, "navigator", `no model "${m.navigator}" in \`models\``);
   if (m.security?.audit) {
     const a = m.security.audit;
     const model = a.model ?? (m.models.auditor ? "auditor" : "explorer");
@@ -171,8 +172,11 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
           if (s.outputs) problems.push({ file: f, where: `${sat}.outputs`, message: "suite steps have no outputs" });
         }
         if (s.cases) need(new Set(s.cases).size === s.cases.length, f, `${sat}.cases`, "a case is listed twice");
-        if ("explore" in s) need(!!m.models[s.explore.model], f, `${at}.steps.${si}.explore.model`, `no model "${s.explore.model}" in \`models\``);
-        if ("explore" in s && s.explore.judge) need(!!m.models[s.explore.judge.model], f, `${at}.steps.${si}.explore.judge.model`, `no model "${s.explore.judge.model}" in \`models\``);
+        if ("explore" in s) {
+          need(!!m.models[s.explore.model], f, `${at}.steps.${si}.explore.model`, `no model "${s.explore.model}" in \`models\``);
+          if (s.explore.navigator) need(!!m.models[s.explore.navigator], f, `${at}.steps.${si}.explore.navigator`, `no model "${s.explore.navigator}" in \`models\``);
+          if (s.explore.judge) need(!!m.models[s.explore.judge.model], f, `${at}.steps.${si}.explore.judge.model`, `no model "${s.explore.judge.model}" in \`models\``);
+        }
         const checks: Array<[string, TypedCheck]> =
           "explore" in s
             ? s.explore.expect.flatMap((x, xi) => (typeof x === "string" ? [] : [[`${at}.steps.${si}.explore.expect.${xi}`, x] as [string, TypedCheck]]))
@@ -231,3 +235,11 @@ export function emailOf(p: Project, accountId: string): string {
 }
 
 export const credentialsItem = (p: Project, accountId: string) => p.master.accounts[accountId]?.credentials ?? `app-${accountId}`;
+
+/** Loads and validates a named run specification YAML or JSON file. */
+export function loadRunSpec(filePath: string): RunSpec {
+  const abs = path.resolve(filePath);
+  const raw = fs.readFileSync(abs, "utf8");
+  const data = YAML.parse(raw);
+  return RunSpec.parse(data ?? {});
+}

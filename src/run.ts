@@ -30,7 +30,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import picomatch from "picomatch";
-import { PHASE_ORDER, type Area, type AreaKind, type Journey, type PhaseId, type Precondition, type Step, type StepKind } from "./contract.js";
+import { PHASE_ORDER, type Area, type AreaKind, type Journey, type PhaseId, type Precondition, type RunSpec, type Step, type StepKind } from "./contract.js";
 import { makeContext, type RunContext } from "./context.js";
 import { ago, coversOf, deployedVersion, planJourney, type Deployed } from "./changes.js";
 import { EVENTS_VERSION, type EventBody, type RunEvent } from "./events.js";
@@ -51,7 +51,7 @@ import { runSuite } from "./runners/suite.js";
 import type { StepContext, StepResult } from "./runners/types.js";
 import { redact } from "./secrets.js";
 import { Spend, shortCount } from "./spend.js";
-import { fillStep } from "./steps.js";
+import { fillStep, inputsOf } from "./steps.js";
 import type { Progress as TestProgress } from "./results.js";
 
 export type { RunEvent } from "./events.js";
@@ -86,6 +86,10 @@ export interface RunOptions {
    * change reaches.
    */
   changed?: string[];
+  /** Case IDs to run (with transitive `${step.<id>.<name>}` step dependencies). */
+  cases?: string[];
+  /** Loaded run spec metadata (if run started from `--spec`). */
+  spec?: RunSpec & { file?: string };
   /** Step kinds to run; others are skipped. Default: all. */
   kinds?: StepKind[];
   ask?: boolean;
@@ -211,7 +215,7 @@ const hasTestAreas = (p: Project) => p.areas.some((a) => a.phase === "automated"
  * options (`--wave`, `--area`, `--journey`, `--only`) alone mean the phases areas run in (the
  * automated one too, when areas of `kind: tests` run there).
  */
-export function selectPhases(p: Project, o: Pick<RunOptions, "phases" | "tasks" | "checks" | "wave" | "areas" | "journeys" | "kinds">): PhaseId[] {
+export function selectPhases(p: Project, o: Pick<RunOptions, "phases" | "tasks" | "checks" | "wave" | "areas" | "journeys" | "cases" | "kinds">): PhaseId[] {
   const have = configuredPhases(p);
   if (o.phases?.length) {
     const missing = o.phases.filter((ph) => !have.includes(ph));
@@ -220,8 +224,32 @@ export function selectPhases(p: Project, o: Pick<RunOptions, "phases" | "tasks" 
   }
   if (o.tasks?.length || o.checks?.length) return [...(o.tasks?.length ? (["automated"] as const) : []), ...(o.checks?.length ? (["security"] as const) : [])];
   const listed = (p.master.phases ?? PHASE_ORDER).filter((ph) => have.includes(ph));
-  if (o.wave || o.areas?.length || o.journeys?.length || o.kinds?.length) return listed.filter((ph) => ph !== "automated" || hasTestAreas(p));
+  if (o.wave || o.areas?.length || o.journeys?.length || o.cases?.length || o.kinds?.length) return listed.filter((ph) => ph !== "automated" || hasTestAreas(p));
   return listed;
+}
+
+/** Step indices in `journey` covering any ID in `cases`, closed over `${step.<id>.<name>}` dependencies. */
+export function selectStepsForCases(journey: Journey, cases: Set<string>): Set<number> {
+  const selected = new Set<number>();
+  const queue: number[] = [];
+  journey.steps.forEach((step, idx) => {
+    if (step.cases?.some((c) => cases.has(c))) {
+      selected.add(idx);
+      queue.push(idx);
+    }
+  });
+  while (queue.length) {
+    const idx = queue.pop()!;
+    for (const ref of inputsOf(journey.steps[idx])) {
+      for (let prev = idx - 1; prev >= 0; prev--) {
+        if (journey.steps[prev].id === ref.id && !selected.has(prev)) {
+          selected.add(prev);
+          queue.push(prev);
+        }
+      }
+    }
+  }
+  return selected;
 }
 
 /** `soundcheck run` for one unit, from the folder the run was started in. */
@@ -231,9 +259,16 @@ export function recheckCommand(p: Project, o: Pick<RunOptions, "target">, args: 
   return ["soundcheck", "run", q(dir), ...args, ...(o.target ? ["--target", o.target] : [])].map((a, i) => (i < 3 ? a : q(a))).join(" ");
 }
 
-/** Whether a run with these options does this journey (--journey takes `<journey>` or `<area>/<journey>`). */
-export const journeySelected = (o: Pick<RunOptions, "units" | "journeys">, phase: PhaseId, area: Area, journey: Journey) =>
-  o.units ? o.units.includes(`${phase}:${area.id}/${journey.id}`) : o.journeys?.length ? o.journeys.includes(journey.id) || o.journeys.includes(`${area.id}/${journey.id}`) : !journey.onDemand;
+/**
+ * Whether a run with these options does this journey (--journey takes `<journey>` or `<area>/<journey>`).
+ * With `cases`, only journeys with a step for one of them, on-demand ones included.
+ */
+export const journeySelected = (o: Pick<RunOptions, "units" | "journeys" | "cases">, phase: PhaseId, area: Area, journey: Journey) =>
+  (o.units
+    ? o.units.includes(`${phase}:${area.id}/${journey.id}`)
+    : o.journeys?.length
+      ? o.journeys.includes(journey.id) || o.journeys.includes(`${area.id}/${journey.id}`)
+      : !!o.cases?.length || !journey.onDemand) && (!o.cases?.length || selectStepsForCases(journey, new Set(o.cases)).size > 0);
 
 /**
  * Whether a change touches a journey: its `covers` (its area's and its own) match a changed file,
@@ -281,10 +316,19 @@ function plan(project: Project, opts: RunOptions) {
   const byUnit = !!opts.units?.length;
   let phases = selectPhases(project, o);
   /** Area options pick journeys; with them (or --check) a run does no journeys or checks it wasn't asked for. */
-  const areaPicked = !!(o.wave || o.areas?.length || o.journeys?.length || o.kinds?.length);
+  const areaPicked = !!(o.wave || o.areas?.length || o.journeys?.length || o.cases?.length || o.kinds?.length);
   const doTasks = phases.includes("automated") && !!project.master.automated && (byUnit ? o.tasks!.length > 0 : !areaPicked || !!o.tasks?.length);
   const areasWanted = byUnit ? o.units!.length > 0 : !o.tasks?.length && !o.checks?.length;
   const areas = !areasWanted ? [] : byUnit ? project.areas : selectAreas(project, o);
+  if (o.cases?.length && areas.length) {
+    const known = new Set<string>();
+    for (const a of areas)
+      for (const j of a.journeys)
+        if (!o.journeys?.length || o.journeys.includes(j.id) || o.journeys.includes(`${a.id}/${j.id}`))
+          for (const st of j.steps) for (const c of st.cases ?? []) known.add(c);
+    const missing = o.cases.filter((c) => !known.has(c));
+    if (missing.length) throw new Error(`no case ${missing.map((m) => `"${m}"`).join(", ")}`);
+  }
   const sec = project.master.security;
   const doChecks = phases.includes("security") && !!sec && (byUnit ? o.checks!.length > 0 : !areaPicked);
   const journeys = areas.flatMap((area) =>
@@ -324,7 +368,7 @@ export async function run(project: Project, opts: RunOptions = {}): Promise<RunR
   const { o, phases, areas, doTasks, doChecks, work } = plan(project, opts);
   const log = o.log ?? ((l: string) => console.log(l));
   const now = () => new Date().toISOString();
-  const base = makeContext(project, { target: o.target, run: o.run });
+  const base = makeContext(project, { target: o.target, run: o.run, prefix: o.spec?.name });
   let seq = 0;
   const emit = (e: EventBody) => {
     try {
@@ -376,7 +420,12 @@ export async function run(project: Project, opts: RunOptions = {}): Promise<RunR
   /** What each target runs, found once per run; `known` holds the ones found so far. */
   const deployed = new Map<string, Promise<Deployed>>();
   const known: Record<string, Deployed> = {};
-  const state: RunState = { startedAt: now(), attempt: previousAttempt(base) + 1, status: "running", ...(o.description ? { description: o.description } : {}), ...(o.changed ? { changed: o.changed } : {}) };
+  const spec = runSpecOf(o);
+  const state: RunState = { startedAt: now(), attempt: previousAttempt(base) + 1, status: "running", ...(o.description ? { description: o.description } : {}), ...(o.changed ? { changed: o.changed } : {}), ...(Object.keys(spec).length ? { spec } : {}) };
+  fs.writeFileSync(
+    path.join(base.outDir, "run.json"),
+    JSON.stringify({ run: base.run, startedAt: state.startedAt, project: project.dir, target: base.target.key, targetUrl: base.target.url, phases, spec }, null, 2) + "\n",
+  );
   const save = () => write(base, records, phaseRecords, spend, paused, known, state);
   let current: string | undefined;
   const progress: Progress = {
@@ -503,6 +552,8 @@ export async function run(project: Project, opts: RunOptions = {}): Promise<RunR
 
 interface RunState {
   description?: string;
+  /** The options the run was started with (or its `--spec` file). */
+  spec?: RunSpecRecord;
   startedAt: string;
   finishedAt?: string;
   attempt: number;
@@ -512,6 +563,28 @@ interface RunState {
   uploadError?: string;
   preflight?: { ms: number; checks: PreflightCheck[] };
   changed?: string[];
+}
+
+type RunSpecRecord = Partial<RunSpec> & { file?: string };
+
+/** The run's selection as a run spec: the `--spec` file's, else the options given. */
+function runSpecOf(o: RunOptions): RunSpecRecord {
+  if (o.spec) return o.spec;
+  return {
+    ...(o.phases ? { phases: o.phases } : {}),
+    ...(o.tasks ? { tasks: o.tasks } : {}),
+    ...(o.checks ? { checks: o.checks } : {}),
+    ...(o.units ? { units: o.units } : {}),
+    ...(o.target ? { target: o.target } : {}),
+    ...(o.wave ? { wave: o.wave } : {}),
+    ...(o.areas ? { areas: o.areas } : {}),
+    ...(o.journeys ? { journeys: o.journeys } : {}),
+    ...(o.cases ? { cases: o.cases } : {}),
+    ...(o.kinds ? { only: o.kinds } : {}),
+    ...(o.fresh ? { fresh: true } : {}),
+    ...(o.keepGoing ? { keepGoing: true } : {}),
+    ...(o.force ? { force: true } : {}),
+  };
 }
 
 /** How many times this run id ran before, from the results.json an earlier attempt left. */
@@ -632,6 +705,7 @@ async function runAreas(
     progress.areaStarted(phase, area, journeys.length);
     const areaRecords: StepRecord[] = [];
     for (const journey of journeys) {
+      const caseSteps = o.cases?.length ? selectStepsForCases(journey, new Set(o.cases)) : null;
       const ctx = contextFor(journey.target);
       log(`  ${journey.title ?? journey.id}${journey.as ? ` (as ${journey.as})` : ""}`);
       let stop: string | null = null;
@@ -678,7 +752,7 @@ async function runAreas(
         dep = await deployed.get(ctx.target.key)!;
       }
       const plan = await planJourney(ctx, phase, area, journey, dep, ledger, o.fresh);
-      if (plan.cached && !o.kinds) {
+      if (plan.cached && !o.kinds && !o.cases?.length) {
         const c = plan.cached;
         const why = `unchanged${c.commit ? ` at ${dep.commit?.slice(0, 9)}` : ""} since run ${c.run} (${ago(c.at)} ago)`;
         journey.steps.forEach((step, i) => add({ ...recOf(step, i), status: "cached", summary: i === 0 ? why : "with its journey", cachedFrom: c.run }));
@@ -701,6 +775,10 @@ async function runAreas(
           add({ ...rec, status: "skipped", summary: stop });
           continue;
         }
+        if (caseSteps && !caseSteps.has(i)) {
+          add({ ...rec, status: "skipped", summary: `not in selected cases (${o.cases!.join(", ")})` });
+          continue;
+        }
         if (o.kinds && !o.kinds.includes(kind)) {
           add({ ...rec, status: "skipped", summary: `${kind} steps not selected` });
           continue;
@@ -714,7 +792,7 @@ async function runAreas(
         progress.stepStarted(rec);
         const dir = path.join(ctx.outDir, area.id, journey.id, `step-${i + 1}-${kind}`);
         fs.mkdirSync(dir, { recursive: true });
-        const sc: StepContext = { ctx, area, journey, index: i, account: journey.as, dir, spend, log, ...(o.changed ? { changed: o.changed } : {}), progress: (p) => progress.counts(rec, p) };
+        const sc: StepContext = { ctx, area, journey, index: i, account: journey.as, cases: step.cases, severity: step.severity, dir, spend, log, ...(o.changed ? { changed: o.changed } : {}), progress: (p) => progress.counts(rec, p) };
         const t0 = Date.now();
         const before = spend.snapshot();
         let r: StepResult;
@@ -736,9 +814,24 @@ async function runAreas(
         }
         r!.ms = Date.now() - t0;
         r = r!;
+        if (r.status === "failed" && !r.findings) {
+          await fileFinding(ctx, {
+            title: `Step ${i + 1} (${kind}) failed`,
+            severity: step.severity ?? "major",
+            ...(step.cases?.length ? { cases: step.cases } : {}),
+            what: r.summary,
+            area: area.id,
+            journey: journey.id,
+            step: i,
+            account: journey.as,
+            url: r.outputs?.url,
+            evidence: r.evidence,
+            by: "runner",
+          });
+          r.findings = 1;
+        }
         const used = spend.since(before);
         if (used) r.tokens = used;
-        if (r.status === "failed" && !r.findings && (step.severity || step.cases?.length)) r.findings = await stepFinding(ctx, area, journey, step, i, r);
         if (step.id && r.status === "passed" && r.outputs) outputs.set(step.id, r.outputs);
         add({ ...rec, ...r, ...(r.outputs ? { outputs: Object.fromEntries(Object.entries(r.outputs).map(([k, v]) => [k, redact(v)])) } : {}) });
         log(`    ${mark(r.status)} ${i + 1}. ${kind}: ${r.summary}${used ? ` (${shortCount(used.total)} tokens)` : ""}`);
@@ -756,31 +849,6 @@ async function runAreas(
     if (paused) break;
   }
   return { records, paused };
-}
-
-/**
- * A finding for a failed step that has a severity or cases and filed none of its own, so a host's
- * threshold sees it. Its title names the step (stable across runs), its text says what happened.
- */
-async function stepFinding(ctx: RunContext, area: Area, journey: Journey, step: Step, i: number, r: StepResult): Promise<number> {
-  try {
-    await fileFinding(ctx, {
-      title: `${kindOf(step)} step ${i + 1} of ${journey.title ?? journey.id} failed`,
-      severity: step.severity ?? "major",
-      what: r.summary,
-      ...(step.description ? { expected: step.description } : {}),
-      area: area.id,
-      journey: journey.id,
-      step: i,
-      ...(journey.as ? { account: journey.as } : {}),
-      ...(r.evidence?.length ? { evidence: r.evidence } : {}),
-      ...(step.cases?.length ? { cases: step.cases } : {}),
-      by: "soundcheck",
-    });
-    return 1;
-  } catch {
-    return 0;
-  }
 }
 
 function runStep(sc: StepContext, step: Step, journey: Journey, o: RunOptions): Promise<StepResult> {
@@ -843,6 +911,7 @@ function write(ctx: RunContext, records: StepRecord[], phases: PhaseRecord[], sp
         run: ctx.run,
         ...(state.description ? { description: state.description } : {}),
         ...(state.changed ? { changed: state.changed } : {}),
+        ...(state.spec ? { spec: state.spec } : {}),
         status: state.status,
         ...(state.status === "error" ? { exitCode: 2, error: state.error } : state.status !== "running" ? { exitCode: EXIT_CODES[state.status] } : {}),
         attempt: state.attempt,
@@ -873,20 +942,25 @@ function write(ctx: RunContext, records: StepRecord[], phases: PhaseRecord[], sp
     if (!recs.length) return [head];
     const tasks = recs.filter((r) => r.kind === "task");
     const steps = recs.filter((r) => r.kind !== "task");
-    const cases = steps.some((r) => r.cases?.length);
     return [
       head,
       ...(tasks.length ? ["| Task | Result | Summary |", "|---|---|---|", ...tasks.map((r) => `| ${r.journey} | ${mark(r.status)} ${r.status} | ${cell(r.summary)} |`)] : []),
       ...(tasks.length && steps.length ? [""] : []),
       ...(steps.length
         ? [
-            `| Area | Journey | Step |${cases ? " Cases |" : ""} Result | Tokens | Summary |`,
-            `|---|---|---|${cases ? "---|" : ""}---|---|---|`,
-            ...steps.map((r) => `| ${r.area} | ${r.journey} | ${r.step + 1} ${r.kind} |${cases ? ` ${r.cases?.join(", ") ?? ""} |` : ""} ${mark(r.status)} ${r.status} | ${r.tokens ? shortCount(r.tokens.total) : ""} | ${cell(r.summary)} |`),
+            "| Area | Journey | Step | Result | Cases | Tokens | Summary |",
+            "|---|---|---|---|---|---|---|",
+            ...steps.map((r) => {
+              const used = r.tokens ? `${shortCount(r.tokens.total)}${r.tokens.usd ? ` · $${r.tokens.usd.toFixed(4)}` : ""}` : "";
+              return `| ${r.area} | ${r.journey} | ${r.step + 1} ${r.kind} | ${mark(r.status)} ${r.status} | ${cell(r.cases?.join(", ") ?? "")} | ${used} | ${cell(r.summary)} |`;
+            }),
           ]
         : []),
     ];
   });
+  const modelSpendLines = Object.entries(spend.snapshot().byModel).map(
+    ([k, m]) => `- \`${k}\`: ${m.total.toLocaleString("en")} tokens (in ${m.input.toLocaleString("en")}, out ${m.output.toLocaleString("en")}, cache read ${m.cacheRead.toLocaleString("en")}, cache write ${m.cacheWrite.toLocaleString("en")})${m.usd ? `, about $${m.usd.toFixed(4)}` : ""}`,
+  );
   const rechecks = [...new Map(records.filter((r) => r.status === "failed" || r.status === "blocked").map((r) => [r.unit, r.recheck])).values()];
   const lines = [
     `# Soundcheck run ${ctx.run}`,
@@ -897,9 +971,10 @@ function write(ctx: RunContext, records: StepRecord[], phases: PhaseRecord[], sp
     state.preflight ? `\n${preflightLine(state.preflight.checks)}` : "",
     paused ? `\n**Paused:** ${paused}` : "",
     `\nModel use: ${spend.tokens.toLocaleString("en")} tokens${spend.usd ? `, about $${spend.usd.toFixed(2)}` : ""}.`,
+    ...modelSpendLines,
     ...tables,
     findings.length ? "\n## Findings\n" : "",
-    ...findings.map((f) => `- **${f.severity}** ${f.title} (${f.area}/${f.journey})${f.issue?.startsWith("http") ? ` ${f.issue}` : ""}`),
+    ...findings.map((f) => `- **${f.severity}** ${f.cases?.length ? `[${f.cases.join(", ")}] ` : ""}${f.title} (${f.area}/${f.journey})${f.issue?.startsWith("http") ? ` ${f.issue}` : ""}`),
     rechecks.length ? "\n## To re-check after a fix\n" : "",
     ...rechecks.map((c) => `- \`${c}\``),
   ];

@@ -109,6 +109,34 @@
           "properties": {
             "kind": {
               "type": "string",
+              "const": "bitwarden"
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The Bitwarden Secrets Manager project UUID"
+            },
+            "token": {
+              "description": "Machine account token. Default: BWS_ACCESS_TOKEN",
+              "type": "string",
+              "minLength": 1
+            },
+            "serverUrl": {
+              "description": "Self-hosted Bitwarden server URL (passed as --server-url)",
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "required": [
+            "kind",
+            "project"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
               "const": "keychain"
             },
             "prefix": {
@@ -711,6 +739,11 @@
           "model"
         ]
       }
+    },
+    "navigator": {
+      "description": "Default model key in `models` for routine browser navigation during explore steps",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
     },
     "budgets": {
       "default": {},

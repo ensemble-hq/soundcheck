@@ -22,7 +22,8 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { watchA11y } from "./a11y.js";
 import { guard } from "./browser.js";
 import { makeContext, statePath, tagged, type RunContext } from "./context.js";
-import { fileFinding, raise, SEVERITIES, type Finding, type Severity } from "./findings.js";
+import { Severity as Severities } from "./contract.js";
+import { fileFinding, maxSeverity, type Finding, type Severity } from "./findings.js";
 import { load, emailOf } from "./load.js";
 
 export { expect };
@@ -112,7 +113,7 @@ export const test = base.extend<{
       const floor = process.env.SOUNDCHECK_SEVERITY as Severity | undefined;
       await fileFinding(ctx, {
         ...f,
-        severity: raise(f.severity, SEVERITIES.includes(floor!) ? floor : undefined),
+        severity: maxSeverity(f.severity, Severities.options.includes(floor!) ? floor : undefined),
         ...(process.env.SOUNDCHECK_CASES ? { cases: process.env.SOUNDCHECK_CASES.split(",") } : {}),
         area: process.env.SOUNDCHECK_AREA,
         journey: process.env.SOUNDCHECK_JOURNEY,

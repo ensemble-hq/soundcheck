@@ -13,6 +13,8 @@ export interface TokenCount {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  /** Dollars, when the model has `pricePerMTok`. */
+  usd?: number;
 }
 
 export interface TokenUse extends TokenCount {
@@ -22,6 +24,13 @@ export interface TokenUse extends TokenCount {
 
 const zero = (): TokenCount => ({ total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 const KINDS = ["total", "input", "output", "cacheRead", "cacheWrite"] as const;
+const usdOf = (n: number) => Number(n.toFixed(6));
+/** Adds `usd` to a count, kept only when there is some. */
+function addUsd(c: TokenCount, usd: number): void {
+  const v = usdOf((c.usd ?? 0) + usd);
+  if (v) c.usd = v;
+  else delete c.usd;
+}
 
 export class Spend {
   usd = 0;
@@ -42,7 +51,12 @@ export class Spend {
       m[k] += c[k];
     }
     const p = model.pricePerMTok;
-    if (p) this.usd += (c.input * p.input + c.cacheRead * (p.cacheRead ?? p.input) + c.cacheWrite * (p.cacheWrite ?? p.input) + c.output * p.output) / 1e6;
+    if (p) {
+      const usd = (c.input * p.input + c.cacheRead * (p.cacheRead ?? p.input) + c.cacheWrite * (p.cacheWrite ?? p.input) + c.output * p.output) / 1e6;
+      this.usd += usd;
+      addUsd(this.use, usd);
+      addUsd(m, usd);
+    }
   }
 
   /** The run's use so far: a copy, to compare with later (since). */
@@ -55,11 +69,13 @@ export class Spend {
     if (this.use.total === before.total) return undefined;
     const out: TokenUse = { ...zero(), byModel: {} };
     for (const k of KINDS) out[k] = this.use[k] - before[k];
+    addUsd(out, (this.use.usd ?? 0) - (before.usd ?? 0));
     for (const [key, m] of Object.entries(this.use.byModel)) {
       const b = before.byModel[key] ?? zero();
       if (m.total === b.total) continue;
       out.byModel[key] = zero();
       for (const k of KINDS) out.byModel[key][k] = m[k] - b[k];
+      addUsd(out.byModel[key], (m.usd ?? 0) - (b.usd ?? 0));
     }
     return out;
   }

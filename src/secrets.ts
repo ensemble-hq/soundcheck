@@ -42,11 +42,45 @@ function run(cmd: string, args: string[], env?: NodeJS.ProcessEnv): string {
 
 export class Vault {
   private cache = new Map<string, string>();
+  private bw: Map<string, string> | null = null;
   constructor(private readonly cfg: Master["vault"]) {}
 
   private opEnv(): NodeJS.ProcessEnv {
     if (this.cfg?.kind !== "1password" || !this.cfg.token) return process.env;
     return { ...process.env, OP_SERVICE_ACCOUNT_TOKEN: resolvePlain(this.cfg.token, this).reveal() };
+  }
+
+  private loadBitwarden(): Map<string, string> {
+    if (this.bw) return this.bw;
+    const c = this.cfg;
+    if (c?.kind !== "bitwarden") throw new Error("not a bitwarden vault");
+    const env = c.token ? { ...process.env, BWS_ACCESS_TOKEN: resolvePlain(c.token, this).reveal() } : process.env;
+    if (!env.BWS_ACCESS_TOKEN) throw new Error("bitwarden: BWS_ACCESS_TOKEN is not set");
+    const args = ["secret", "list", c.project, "--output", "json", ...(c.serverUrl ? ["--server-url", c.serverUrl] : [])];
+    let raw: string;
+    try {
+      raw = run("bws", args, env);
+    } catch {
+      throw new Error("bitwarden: could not list secrets with bws");
+    }
+    let rows: unknown;
+    try {
+      rows = JSON.parse(raw);
+    } catch {
+      throw new Error("bitwarden: bws did not return JSON");
+    }
+    if (!Array.isArray(rows)) throw new Error("bitwarden: expected a JSON array from bws");
+    const map = new Map<string, string>();
+    for (const r of rows) {
+      if (!r || typeof r !== "object") continue;
+      const k = (r as { key?: unknown }).key;
+      const v = (r as { value?: unknown }).value;
+      if (typeof k !== "string" || typeof v !== "string") continue;
+      if (map.has(k)) throw new Error(`bitwarden: duplicate secret key "${k}"`);
+      map.set(k, v);
+    }
+    this.bw = map;
+    return map;
   }
 
   read(item: string, field: string): Secret {
@@ -57,7 +91,11 @@ export class Vault {
     if (!c) throw new Error(`vault:${key}: the project has no vault`);
     let v: string;
     if (c.kind === "1password") v = run("op", ["read", "--no-newline", `op://${c.vault}/${item}/${field}`], this.opEnv());
-    else if (c.kind === "keychain") v = run("security", ["find-generic-password", "-w", "-s", `${c.prefix}/${key}`]);
+    else if (c.kind === "bitwarden") {
+      const map = this.loadBitwarden();
+      v = map.get(key) ?? "";
+      if (!v) throw new Error(`vault:${key}: not in Bitwarden project`);
+    } else if (c.kind === "keychain") v = run("security", ["find-generic-password", "-w", "-s", `${c.prefix}/${key}`]);
     else {
       const name = `${c.prefix}_${item}_${field}`.toUpperCase().replace(/[^A-Z0-9]/g, "_");
       v = process.env[name] ?? "";

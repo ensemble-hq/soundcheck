@@ -23,6 +23,8 @@ name: <product>
 targets:                     # one per environment; the first is the default
   production: { url: https://app.example.com, hosts: ["*.preview.example.com"], health: /api/health }
 vault: { kind: 1password, vault: "<Product> E2E", token: keychain:<product>-e2e-op }
+# or Bitwarden Secrets Manager (`bws secret list <project> --output json` with BWS_ACCESS_TOKEN):
+# vault: { kind: bitwarden, project: "00000000-0000-0000-0000-000000000000" }
 inbox: { kind: cloudflare-worker, domain: e2e.example.com, url: vault:inbox/url, token: vault:inbox/token }
 app:
   signIn: { kind: password-form, url: /login, fields: { email: "#email", password: "#password" } }
@@ -242,8 +244,8 @@ When the project has a test plan with numbered cases (a QA playbook, a launch ch
   severity: major              # blocker, major, minor or note
 ```
 
-- **`cases`** show in results.json, SUMMARY.md, the events and `soundcheck list`, so a run can be read against the plan. Every finding filed for the step starts with them (`S-03, S-04: …`), and its issue lists them. A step that carries no case can say `cases: []`.
-- **`severity`** is how bad it is when the step fails. A failed step with a severity (or cases) is filed as a finding at that severity, unless it filed one itself; an explore agent's findings for the step are never lower than it; a manual check answered "no" takes it. Without one, findings the runner files are `major`. A host applies its thresholds ("block on major or worse") to findings' severities.
+- **`cases`** show in results.json, SUMMARY.md, the events and `soundcheck list`, so a run can be read against the plan. Every finding filed for the step carries them; its GitHub issue's title starts with them (`[S-03, S-04] …`) and its body lists them. `soundcheck run --case S-03` runs only the steps with that case (and the earlier steps whose outputs they use), on-demand journeys included; a run spec (`--spec <file>`) can list them too.
+- **`severity`** is how bad it is when the step fails. Any journey step that fails and filed no finding itself is filed as one by the runner (`Step <n> (<kind>) failed`) at this severity, `major` without one. It is also a floor: an explore agent's findings for the step, a spec's `finding` fixture and a manual check answered "no" are never lower (a manual "no" is at least `major`). A host applies its thresholds ("block on major or worse") to findings' severities.
 - A plan's own words map onto the four: "critical" or "P0" is `blocker`, "polish" or "cosmetic" is `note`.
 
 ## Typed checks

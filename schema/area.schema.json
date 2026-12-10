@@ -112,6 +112,24 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
+                    "cases": {
+                      "description": "Test case IDs covered by this step, spelled as the project's own test plan spells them, like [D-01]. `--case` runs the steps with them; results, events, `soundcheck list` and the step's findings carry them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Severity of the finding the runner files when this step fails and filed none of its own (default major). Also the lowest severity of the findings an explore agent, a manual check or a spec's `finding` fixture files for the step",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
+                    },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
                       "type": "object",
@@ -299,25 +317,6 @@
                           }
                         ]
                       }
-                    },
-                    "cases": {
-                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100
-                      }
-                    },
-                    "severity": {
-                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
-                      "type": "string",
-                      "enum": [
-                        "blocker",
-                        "major",
-                        "minor",
-                        "note"
-                      ]
                     }
                   },
                   "required": [
@@ -593,6 +592,19 @@
                           "type": "string",
                           "pattern": "^[a-z0-9][a-z0-9-]*$"
                         },
+                        "navigator": {
+                          "description": "Smaller model key in `models` for browser navigation/clicks/reads while `model` orchestrates, or `false` to disable",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9-]*$"
+                            },
+                            {
+                              "type": "boolean",
+                              "const": false
+                            }
+                          ]
+                        },
                         "judge": {
                           "description": "This step's judge: `false` for none, or another model. Default: the master file's `judge`",
                           "anyOf": [
@@ -628,6 +640,24 @@
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
+                    },
+                    "cases": {
+                      "description": "Test case IDs covered by this step, spelled as the project's own test plan spells them, like [D-01]. `--case` runs the steps with them; results, events, `soundcheck list` and the step's findings carry them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Severity of the finding the runner files when this step fails and filed none of its own (default major). Also the lowest severity of the findings an explore agent, a manual check or a spec's `finding` fixture files for the step",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
@@ -816,25 +846,6 @@
                           }
                         ]
                       }
-                    },
-                    "cases": {
-                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100
-                      }
-                    },
-                    "severity": {
-                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
-                      "type": "string",
-                      "enum": [
-                        "blocker",
-                        "major",
-                        "minor",
-                        "note"
-                      ]
                     }
                   },
                   "required": [
@@ -885,6 +896,24 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
+                    "cases": {
+                      "description": "Test case IDs covered by this step, spelled as the project's own test plan spells them, like [D-01]. `--case` runs the steps with them; results, events, `soundcheck list` and the step's findings carry them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Severity of the finding the runner files when this step fails and filed none of its own (default major). Also the lowest severity of the findings an explore agent, a manual check or a spec's `finding` fixture files for the step",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
+                    },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
                       "type": "object",
@@ -1072,25 +1101,6 @@
                           }
                         ]
                       }
-                    },
-                    "cases": {
-                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100
-                      }
-                    },
-                    "severity": {
-                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
-                      "type": "string",
-                      "enum": [
-                        "blocker",
-                        "major",
-                        "minor",
-                        "note"
-                      ]
                     }
                   },
                   "required": [
@@ -1129,6 +1139,24 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
+                    "cases": {
+                      "description": "Test case IDs covered by this step, spelled as the project's own test plan spells them, like [D-01]. `--case` runs the steps with them; results, events, `soundcheck list` and the step's findings carry them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Severity of the finding the runner files when this step fails and filed none of its own (default major). Also the lowest severity of the findings an explore agent, a manual check or a spec's `finding` fixture files for the step",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
+                    },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
                       "type": "object",
@@ -1316,25 +1344,6 @@
                           }
                         ]
                       }
-                    },
-                    "cases": {
-                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100
-                      }
-                    },
-                    "severity": {
-                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
-                      "type": "string",
-                      "enum": [
-                        "blocker",
-                        "major",
-                        "minor",
-                        "note"
-                      ]
                     }
                   },
                   "required": [
@@ -1473,6 +1482,24 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
+                    "cases": {
+                      "description": "Test case IDs covered by this step, spelled as the project's own test plan spells them, like [D-01]. `--case` runs the steps with them; results, events, `soundcheck list` and the step's findings carry them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Severity of the finding the runner files when this step fails and filed none of its own (default major). Also the lowest severity of the findings an explore agent, a manual check or a spec's `finding` fixture files for the step",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
+                    },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
                       "type": "object",
@@ -1660,25 +1687,6 @@
                           }
                         ]
                       }
-                    },
-                    "cases": {
-                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100
-                      }
-                    },
-                    "severity": {
-                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
-                      "type": "string",
-                      "enum": [
-                        "blocker",
-                        "major",
-                        "minor",
-                        "note"
-                      ]
                     }
                   },
                   "required": [
@@ -1787,6 +1795,24 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
+                    "cases": {
+                      "description": "Test case IDs covered by this step, spelled as the project's own test plan spells them, like [D-01]. `--case` runs the steps with them; results, events, `soundcheck list` and the step's findings carry them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Severity of the finding the runner files when this step fails and filed none of its own (default major). Also the lowest severity of the findings an explore agent, a manual check or a spec's `finding` fixture files for the step",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
+                    },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
                       "type": "object",
@@ -1974,25 +2000,6 @@
                           }
                         ]
                       }
-                    },
-                    "cases": {
-                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 100
-                      }
-                    },
-                    "severity": {
-                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
-                      "type": "string",
-                      "enum": [
-                        "blocker",
-                        "major",
-                        "minor",
-                        "note"
-                      ]
                     }
                   },
                   "required": [
