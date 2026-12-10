@@ -24,6 +24,8 @@ export function needs(p: Project): Need[] {
     out.push({ what: `Inbox token (${m.inbox.token})`, probe: { ref: m.inbox.token } });
   }
   if (m.vault?.kind === "1password") out.push({ what: `1Password vault "${m.vault.vault}" and a read-only service account for it`, probe: m.vault.token ? { ref: m.vault.token } : undefined });
+  if (m.vault?.kind === "bitwarden")
+    out.push({ what: `Bitwarden Secrets Manager project "${m.vault.project}" and machine account token`, probe: m.vault.token ? { ref: m.vault.token } : { ref: "env:BWS_ACCESS_TOKEN" } });
   const usesPassword = m.app.signIn.kind === "password-form";
   for (const [id, a] of Object.entries(m.accounts)) {
     let email = "";

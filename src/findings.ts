@@ -17,9 +17,17 @@ import { redact, resolveRef } from "./secrets.js";
 
 export type Severity = "blocker" | "major" | "minor" | "note";
 
+const SEVERITY_RANK: Record<Severity, number> = { blocker: 4, major: 3, minor: 2, note: 1 };
+
+export function maxSeverity(a: Severity, b?: Severity): Severity {
+  if (!b) return a;
+  return SEVERITY_RANK[a] >= SEVERITY_RANK[b] ? a : b;
+}
+
 export interface Finding {
   title: string;
   severity: Severity;
+  cases?: string[];
   what: string;
   expected?: string;
   steps?: string[];
@@ -125,8 +133,10 @@ export function readFindings(outDir: string): Filed[] {
 }
 
 async function openIssue(ctx: RunContext, cfg: { repo: string; label: string; token?: string }, f: Filed): Promise<string> {
+  const casesLine = f.cases?.length ? ` · cases ${f.cases.join(", ")}` : "";
+  const titlePrefix = f.cases?.length ? `[${f.cases.join(", ")}] ` : "";
   const body = [
-    `**${f.severity}** · ${[f.area, f.journey].filter(Boolean).join(" / ")}${f.step !== undefined ? ` · step ${f.step + 1}` : ""}${f.account ? ` · as ${f.account}` : ""}`,
+    `**${f.severity}** · ${[f.area, f.journey].filter(Boolean).join(" / ")}${f.step !== undefined ? ` · step ${f.step + 1}` : ""}${f.account ? ` · as ${f.account}` : ""}${casesLine}`,
     "",
     f.what,
     f.expected ? `\n**Expected:** ${f.expected}` : "",
@@ -136,7 +146,7 @@ async function openIssue(ctx: RunContext, cfg: { repo: string; label: string; to
     `\nRun \`${f.run}\`${f.by ? `, reported by ${f.by}` : ""}. Filed by Soundcheck.`,
     `<!-- soundcheck:fingerprint=${f.fingerprint} -->`,
   ].join("\n");
-  const payload = { title: `[${f.severity}] ${f.title}`, body, labels: [cfg.label, `severity:${f.severity}`] };
+  const payload = { title: `[${f.severity}] ${titlePrefix}${f.title}`, body, labels: [cfg.label, `severity:${f.severity}`] };
   const token = cfg.token ? resolveRef(cfg.token, ctx.vault).reveal() : process.env.GITHUB_TOKEN;
   if (token) {
     const res = await fetch(`${api()}/repos/${cfg.repo}/issues`, {

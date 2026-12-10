@@ -103,6 +103,24 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
+                    "cases": {
+                      "description": "Test case IDs covered by this step",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Default severity for findings when this step fails",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
+                    },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
                       "type": "object",
@@ -565,6 +583,19 @@
                           "type": "string",
                           "pattern": "^[a-z0-9][a-z0-9-]*$"
                         },
+                        "navigator": {
+                          "description": "Smaller model key in `models` for browser navigation/clicks/reads while `model` orchestrates, or `false` to disable",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9-]*$"
+                            },
+                            {
+                              "type": "boolean",
+                              "const": false
+                            }
+                          ]
+                        },
                         "judge": {
                           "description": "This step's judge: `false` for none, or another model. Default: the master file's `judge`",
                           "anyOf": [
@@ -600,6 +631,24 @@
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
+                    },
+                    "cases": {
+                      "description": "Test case IDs covered by this step",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Default severity for findings when this step fails",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
@@ -838,6 +887,24 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
                     },
+                    "cases": {
+                      "description": "Test case IDs covered by this step",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Default severity for findings when this step fails",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
+                    },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
                       "type": "object",
@@ -1062,6 +1129,24 @@
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
+                    },
+                    "cases": {
+                      "description": "Test case IDs covered by this step",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Default severity for findings when this step fails",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
@@ -1387,6 +1472,24 @@
                       "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9-]*$"
+                    },
+                    "cases": {
+                      "description": "Test case IDs covered by this step",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "severity": {
+                      "description": "Default severity for findings when this step fails",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     },
                     "outputs": {
                       "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",

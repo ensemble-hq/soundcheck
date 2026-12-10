@@ -16,7 +16,7 @@ import { makeContext } from "./context.js";
 import { PhaseId, type StepKind } from "./contract.js";
 import { Vault } from "./secrets.js";
 import { Ledger, openLedgerStore } from "./ledger.js";
-import { load, type Project } from "./load.js";
+import { load, loadRunSpec, type Project } from "./load.js";
 import { catalog } from "./catalog.js";
 import { configuredPhases, preflightOnly, run, selectPhases, mark, EXIT_CODES, type RunEvent } from "./run.js";
 import { setup } from "./setup.js";
@@ -26,7 +26,8 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
   soundcheck check [dir] [--setup] [--secrets]
       Validate soundcheck.yaml and its area files. --setup writes SETUP.md, the list of
       accounts, vault items and keys to create. --secrets checks each one can be read.
-  soundcheck list [dir] [--phase <p,q>] [--wave <id>] [--area <a,b>] [--json]
+  soundcheck list [dir] [--phase <p,q>] [--wave <id>] [--area <a,b>] [--case <c1,c2>]
+                  [--spec <file>] [--json]
       Show every unit a run would do (tasks, checks, journeys), what each checks, and
       whether it would run or is cached. --json prints it for an agent to choose from.
   soundcheck setup [dir] [account ...] [--human] [--target <t>]
@@ -39,8 +40,8 @@ const HELP = `Soundcheck: end-to-end tests for any web app, from a contract the 
       when all is well, 3 when something would block.
   soundcheck run [dir] [--phase <automated,e2e,security>] [--task <t,u>] [--check <c,d>]
                  [--target <t>] [--wave <id>] [--area <a,b>] [--journey <j,k>]
-                 [--only <spec,explore,script,manual,api>] [--fresh] [--keep-going]
-                 [--unit <u,v>] [--description <why>] [--no-preflight]
+                 [--case <c1,c2>] [--spec <file>] [--only <spec,explore,script,manual,api>]
+                 [--fresh] [--keep-going] [--unit <u,v>] [--description <why>] [--no-preflight]
                  [--json] [--events <file>] [--run <id>] [--ask] [--force]
       Run it: the automated tasks, then e2e, then security (the configured ones, or
       --phase in the order given). --unit runs exactly those units, as list --json
@@ -68,7 +69,7 @@ function parse(argv: string[]) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task", "check", "unit", "description", "events"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
+      else if (["target", "wave", "area", "journey", "only", "run", "phase", "task", "check", "unit", "description", "events", "case", "spec"].includes(k) && argv[i + 1] && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
   }
@@ -119,7 +120,19 @@ async function main() {
     }
     case "list": {
       const p = loadOrExit(rest[0] ?? ".");
-      const o = { phases: phasesFlag(flags.phase), tasks: list(flags.task), checks: list(flags.check), wave: str("wave"), areas: list(flags.area), journeys: list(flags.journey), target: str("target"), fresh: flags.fresh === true };
+      const specFile = str("spec");
+      const spec = specFile ? loadRunSpec(specFile) : undefined;
+      const o = {
+        phases: phasesFlag(flags.phase) ?? spec?.phases,
+        tasks: list(flags.task) ?? spec?.tasks,
+        checks: list(flags.check) ?? spec?.checks,
+        wave: str("wave") ?? spec?.wave,
+        areas: list(flags.area) ?? spec?.areas,
+        journeys: list(flags.journey) ?? spec?.journeys,
+        cases: list(flags.case) ?? spec?.cases,
+        target: str("target") ?? spec?.target,
+        fresh: flags.fresh === true || spec?.fresh === true,
+      };
       const ledger = new Ledger(await openLedgerStore(p, new Vault(p.master.vault)), (l) => console.error(l.trim()));
       const c = await catalog(p, ledger, o).finally(() => ledger.close());
       if (flags.json === true) {
@@ -136,7 +149,7 @@ async function main() {
         else if (u.kind === "check") console.log(`  ${u.id}${u.title ? ` (${u.title})` : ""} ${state}`);
         else console.log(`  ${u.id}${u.as ? ` (as ${u.as})` : ""}${u.onDemand ? ` [on demand: --unit ${u.unit}]` : ""}${u.title ? `: ${u.title}` : ""} ${state}`);
         if (u.description) console.log(`      ${u.description}`);
-        if (u.kind === "journey") for (const st of u.steps!) console.log(`    ${st.n}. ${st.kind}: ${st.what.slice(0, 100)}${st.description ? `\n         ${st.description}` : ""}`);
+        if (u.kind === "journey") for (const st of u.steps!) console.log(`    ${st.n}. ${st.kind}: ${st.what.slice(0, 100)}${st.cases?.length ? ` [${st.cases.join(", ")}]` : ""}${st.description ? `\n         ${st.description}` : ""}`);
       }
       return;
     }
@@ -171,7 +184,9 @@ async function main() {
     }
     case "run": {
       const p = loadOrExit(rest[0] ?? ".");
-      const kinds = list(flags.only) as StepKind[] | undefined;
+      const specFile = str("spec");
+      const spec = specFile ? loadRunSpec(specFile) : undefined;
+      const kinds = (list(flags.only) as StepKind[] | undefined) ?? spec?.only;
       const json = flags.json === true;
       const events = flags.events;
       if (events === true) throw new Error("--events needs a file, or - for stdout");
@@ -179,22 +194,24 @@ async function main() {
       const fd = events === undefined ? null : events === "-" ? 1 : fs.openSync(events, "a");
       const onEvent = fd === null ? undefined : (e: RunEvent) => fs.writeSync(fd, JSON.stringify(e) + "\n");
       const r = await run(p, {
-        phases: phasesFlag(flags.phase),
-        tasks: list(flags.task),
-        checks: list(flags.check),
-        units: list(flags.unit),
-        description: str("description"),
-        fresh: flags.fresh === true,
-        keepGoing: flags["keep-going"] === true,
-        ...(flags["no-preflight"] === true ? { preflight: false } : {}),
+        phases: phasesFlag(flags.phase) ?? spec?.phases,
+        tasks: list(flags.task) ?? spec?.tasks,
+        checks: list(flags.check) ?? spec?.checks,
+        units: list(flags.unit) ?? spec?.units,
+        description: str("description") ?? spec?.description,
+        fresh: flags.fresh === true || spec?.fresh === true,
+        keepGoing: flags["keep-going"] === true || spec?.keepGoing === true,
+        ...(flags["no-preflight"] === true || spec?.preflight === false ? { preflight: false } : {}),
         run: str("run"),
-        target: str("target"),
-        wave: str("wave"),
-        areas: list(flags.area),
-        journeys: list(flags.journey),
+        target: str("target") ?? spec?.target,
+        wave: str("wave") ?? spec?.wave,
+        areas: list(flags.area) ?? spec?.areas,
+        journeys: list(flags.journey) ?? spec?.journeys,
+        cases: list(flags.case) ?? spec?.cases,
+        spec: spec ? { ...spec, ...(specFile ? { file: specFile } : {}) } : undefined,
         kinds,
         ask: flags.ask === true,
-        force: flags.force === true,
+        force: flags.force === true || spec?.force === true,
         ...(json || events === "-" ? { log: (l: string) => console.error(l) } : {}),
         ...(onEvent ? { onEvent } : {}),
       });
@@ -212,7 +229,7 @@ async function main() {
     }
     case "schema": {
       const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "schema");
-      console.log(`${dir}/soundcheck.schema.json\n${dir}/area.schema.json`);
+      console.log(`${dir}/soundcheck.schema.json\n${dir}/area.schema.json\n${dir}/run-spec.schema.json`);
       return;
     }
     case undefined:

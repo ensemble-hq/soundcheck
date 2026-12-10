@@ -68,8 +68,17 @@ export const Target = z.object({
   health: z.string().optional().describe("A path (or a URL on an allowed host) that answers when the app is up, checked before a run spends anything. Default: the target's URL. Any answer below 500 counts as up"),
 });
 
+export const Severity = z.enum(["blocker", "major", "minor", "note"]);
+export type Severity = z.infer<typeof Severity>;
+
 export const Vault = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("1password"), vault: z.string(), token: Ref.optional().describe("The service-account token. Default: OP_SERVICE_ACCOUNT_TOKEN") }),
+  z.object({
+    kind: z.literal("bitwarden"),
+    project: z.string().min(1).describe("The Bitwarden Secrets Manager project UUID"),
+    token: Ref.optional().describe("Machine account token. Default: BWS_ACCESS_TOKEN"),
+    serverUrl: z.url().optional().describe("Self-hosted Bitwarden server URL (passed as --server-url)"),
+  }),
   z.object({ kind: z.literal("keychain"), prefix: z.string().default("soundcheck") }),
   z.object({ kind: z.literal("env"), prefix: z.string().default("SOUNDCHECK_SECRET") }),
 ]);
@@ -218,6 +227,8 @@ const description = z.string().max(300).optional().describe("One or two sentence
 const common = {
   description,
   id: id.optional().describe("Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}"),
+  cases: z.array(z.string().min(1)).optional().describe("Test case IDs covered by this step"),
+  severity: Severity.optional().describe("Default severity for findings when this step fails"),
   outputs: z
     .record(outputName, z.string())
     .optional()
@@ -237,6 +248,10 @@ export const ExploreStep = z.object({
       .describe("What must be true at the end. Prose is checked by the agent (and the judge); typed checks (text, role, url, email, api) by the runner itself"),
     budget: z.string().regex(/^\d+m$/).optional().describe("Minutes, like 20m. Default: budgets.exploreMinutes"),
     model: id.default("explorer").describe("A key of `models`"),
+    navigator: z
+      .union([id, z.literal(false)])
+      .optional()
+      .describe("Smaller model key in `models` for browser navigation/clicks/reads while `model` orchestrates, or `false` to disable"),
     judge: z
       .union([z.literal(false), z.object({ model: id })])
       .optional()
@@ -487,6 +502,7 @@ export const Master = z.object({
   accounts: z.record(id, Account).default({}),
   integrations: z.record(id, Integration).default({}),
   models: z.record(id, Model).default({}),
+  navigator: id.optional().describe("Default model key in `models` for routine browser navigation during explore steps"),
   budgets: Budgets.prefault({}),
   findings: Findings.default({ kind: "jsonl" }),
   rules: z.object({ retries: z.number().int().min(0).default(0), screenshotEveryAction: z.boolean().default(true) }).prefault({}),
@@ -514,6 +530,31 @@ export const Master = z.object({
   accessibility: Accessibility,
 });
 
+export const StepKindSchema = z.enum(["spec", "explore", "script", "manual", "api"]);
+export type StepKind = z.infer<typeof StepKindSchema>;
+
+export const RunSpec = z
+  .object({
+    version: z.literal(1).optional(),
+    name: z.string().optional(),
+    phases: z.array(PhaseId).optional(),
+    tasks: z.array(id).optional(),
+    checks: z.array(id).optional(),
+    units: z.array(z.string().min(1)).optional().describe("Exactly these units, as `soundcheck list --json` names them"),
+    description: z.string().max(300).optional().describe("Why this run, in results.json and SUMMARY.md"),
+    target: id.optional(),
+    wave: id.optional(),
+    areas: z.array(id).optional(),
+    journeys: z.array(id).optional(),
+    cases: z.array(z.string().min(1)).optional(),
+    only: z.array(StepKindSchema).optional(),
+    fresh: z.boolean().optional(),
+    keepGoing: z.boolean().optional(),
+    force: z.boolean().optional(),
+    preflight: z.boolean().optional().describe("false skips the preflight, like --no-preflight"),
+  })
+  .strict();
+
 export type Master = z.infer<typeof Master>;
 export type Area = z.infer<typeof Area>;
 export type Journey = z.infer<typeof Journey>;
@@ -522,4 +563,4 @@ export type Model = z.infer<typeof Model>;
 export type Integration = z.infer<typeof Integration>;
 export type SignIn = z.infer<typeof SignIn>;
 export type Precondition = z.infer<typeof Precondition>;
-export type StepKind = "spec" | "explore" | "script" | "manual" | "api";
+export type RunSpec = z.infer<typeof RunSpec>;

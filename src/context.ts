@@ -25,9 +25,15 @@ export interface RunContext {
 
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "").replace(/^(\d{8})/, "$1-");
 
-export function makeContext(project: Project, opts: { target?: string; run?: string } = {}): RunContext {
+const cleanPrefix = (raw?: string) => {
+  const s = raw?.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  return s ? s.slice(0, 24) : "sc";
+};
+
+export function makeContext(project: Project, opts: { target?: string; run?: string; prefix?: string } = {}): RunContext {
   const vault = new Vault(project.master.vault);
-  const run = opts.run ?? process.env.SOUNDCHECK_RUN ?? `sc-${stamp()}-${Math.random().toString(36).slice(2, 6)}`;
+  const pre = cleanPrefix(opts.prefix);
+  const run = opts.run ?? process.env.SOUNDCHECK_RUN ?? `${pre}-${stamp()}-${Math.random().toString(36).slice(2, 6)}`;
   const slug = project.master.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const stateDir = process.env.SOUNDCHECK_STATE_DIR ?? path.join(os.homedir(), ".soundcheck", slug);
   fs.mkdirSync(path.join(stateDir, "accounts"), { recursive: true, mode: 0o700 });
