@@ -66,6 +66,10 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "health": {
+            "description": "A path (or a URL on an allowed host) that answers when the app is up, checked before a run spends anything. Default: the target's URL. Any answer below 500 counts as up",
+            "type": "string"
           }
         },
         "required": [
@@ -675,7 +679,7 @@
             "maximum": 9007199254740991
           },
           "pricePerMTok": {
-            "description": "For the spend budget",
+            "description": "Dollars per million tokens, for the spend budget",
             "type": "object",
             "properties": {
               "input": {
@@ -685,11 +689,11 @@
                 "type": "number"
               },
               "cacheRead": {
-                "description": "Cached input read price per 1M tokens",
+                "description": "Default: the input price",
                 "type": "number"
               },
               "cacheWrite": {
-                "description": "Cache creation write price per 1M tokens",
+                "description": "Default: the input price",
                 "type": "number"
               }
             },
@@ -949,6 +953,11 @@
               "title": {
                 "type": "string"
               },
+              "description": {
+                "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+                "type": "string",
+                "maxLength": 300
+              },
               "run": {
                 "description": "The command, run with sh in the repository root (or `cwd`). Exit 0 passes, 3 is blocked, anything else fails",
                 "type": "string"
@@ -1186,6 +1195,526 @@
       },
       "required": [
         "tasks"
+      ]
+    },
+    "security": {
+      "description": "Security checks that need no model; journeys in `phase: security` areas run after them",
+      "type": "object",
+      "properties": {
+        "dependencies": {
+          "description": "Known vulnerabilities in the project's dependencies. Cached while the lockfiles are unchanged, for `changes.ttl` (new advisories come out daily)",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "description": "Default: osv-scanner when it is installed, else npm audit when there is a package-lock.json",
+                  "type": "string",
+                  "enum": [
+                    "osv-scanner",
+                    "npm-audit"
+                  ]
+                },
+                "path": {
+                  "default": ".",
+                  "description": "Where to scan, relative to `root`",
+                  "type": "string"
+                },
+                "inputs": {
+                  "description": "Globs whose change scans again. Default: lockfiles and manifests",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "ignore": {
+                  "default": [],
+                  "description": "Advisory ids (GHSA-…, CVE-…) accepted for now: not filed",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "secrets": {
+          "description": "Secrets in the checkout's files, found by gitleaks (the project's .gitleaks.toml counts). Values are never read into Soundcheck: gitleaks redacts them",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "default": ".",
+                  "description": "Where to scan, relative to `root`",
+                  "type": "string"
+                },
+                "ignore": {
+                  "default": [],
+                  "description": "Globs of files whose findings aren't filed (fixtures, test keys)",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "headers": {
+          "description": "The target's security headers and cookies: HTTPS, HSTS, clickjacking protection, CSP, nosniff, cookie flags",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "pages": {
+                  "default": [
+                    "/"
+                  ],
+                  "description": "Paths on the target to check",
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "exposed": {
+          "description": "Files and pages the target must not serve",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "paths": {
+                  "default": [],
+                  "description": "More paths that must not be served, on top of the built-in list (.git, .env, keys, dumps, status pages)",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "audit": {
+          "description": "An AI audit of the source code. Needs a model key. Incremental: only files that changed are read again. Values shaped like secrets are replaced before anything is sent",
+          "anyOf": [
+            {
+              "type": "boolean",
+              "const": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "description": "A key of `models`. Default: `auditor` if there is one, else `explorer`",
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]*$"
+                },
+                "paths": {
+                  "description": "Globs (from `root`) of the files to read. Default: source files of the usual languages. Files that hold secrets (.env*, keys, certificates, credentials) are never read, whatever this says",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "exclude": {
+                  "default": [],
+                  "description": "Globs to leave out as well: generated code, fixtures",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "instructions": {
+                  "description": "What matters most in this app: its tenancy model, its roles, the routes that handle money. Added to the auditor's instructions",
+                  "type": "string"
+                },
+                "maxFiles": {
+                  "default": 300,
+                  "description": "The most files one run audits; files already audited and unchanged don't count",
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "verify": {
+                  "description": "Each finding is checked against the code by an independent model call before it is filed. Default: the audit's model, in a fresh conversation; `false` files them unchecked",
+                  "anyOf": [
+                    {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "model": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]*$"
+                        }
+                      },
+                      "required": [
+                        "model"
+                      ]
+                    }
+                  ]
+                },
+                "failOn": {
+                  "default": "major",
+                  "description": "Findings this severe or worse fail the check; lesser ones are filed and it passes",
+                  "type": "string",
+                  "enum": [
+                    "blocker",
+                    "major",
+                    "minor",
+                    "note"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ledger": {
+      "default": {
+        "kind": "file"
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "file"
+            },
+            "path": {
+              "description": "Relative to this file. Default: .soundcheck/ledger.json",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "postgres"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A postgres:// connection string: keep it in the vault or the environment"
+            },
+            "table": {
+              "default": "soundcheck_ledger",
+              "description": "Made if missing",
+              "type": "string",
+              "pattern": "^[a-z_][a-z0-9_]*$"
+            },
+            "namespace": {
+              "description": "Keeps this project's entries apart from others' in a shared store. Default: the contract's name, in lower case with dashes",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "redis"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A redis:// or rediss:// URL"
+            },
+            "prefix": {
+              "default": "soundcheck:ledger:",
+              "type": "string"
+            },
+            "namespace": {
+              "description": "Keeps this project's entries apart from others' in a shared store. Default: the contract's name, in lower case with dashes",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "s3"
+            },
+            "bucket": {
+              "type": "string",
+              "minLength": 1
+            },
+            "region": {
+              "description": "Default: AWS_REGION, else us-east-1",
+              "type": "string"
+            },
+            "endpoint": {
+              "description": "For an S3-compatible server (MinIO, R2): its URL. Default: AWS, or AWS_ENDPOINT_URL_S3",
+              "type": "string",
+              "minLength": 1
+            },
+            "accessKeyId": {
+              "description": "Default: the AWS SDK's own credential chain (env, profile, role)",
+              "type": "string",
+              "minLength": 1
+            },
+            "secretAccessKey": {
+              "type": "string",
+              "minLength": 1,
+              "description": "vault:<item>/<field>, env:<NAME>, keychain:<service>, or a plain non-secret value"
+            },
+            "prefix": {
+              "default": "soundcheck/ledger/",
+              "type": "string"
+            },
+            "namespace": {
+              "description": "Keeps this project's entries apart from others' in a shared store. Default: the contract's name, in lower case with dashes",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "bucket"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Where the ledger is kept. Workers on more than one machine share it through postgres, redis or s3. SOUNDCHECK_LEDGER overrides it: a file path, or a postgres://, redis://, rediss:// or s3://bucket/prefix URL"
+    },
+    "outputs": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "s3"
+            },
+            "bucket": {
+              "type": "string",
+              "minLength": 1
+            },
+            "region": {
+              "description": "Default: AWS_REGION, else us-east-1",
+              "type": "string"
+            },
+            "endpoint": {
+              "description": "For an S3-compatible server (MinIO, R2): its URL. Default: AWS, or AWS_ENDPOINT_URL_S3",
+              "type": "string",
+              "minLength": 1
+            },
+            "accessKeyId": {
+              "description": "Default: the AWS SDK's own credential chain (env, profile, role)",
+              "type": "string",
+              "minLength": 1
+            },
+            "secretAccessKey": {
+              "type": "string",
+              "minLength": 1,
+              "description": "vault:<item>/<field>, env:<NAME>, keychain:<service>, or a plain non-secret value"
+            },
+            "prefix": {
+              "default": "soundcheck/runs/",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bucket"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Where each run's folder (results.json, SUMMARY.md, evidence) is uploaded when the run ends. SOUNDCHECK_OUTPUTS=s3://bucket/prefix overrides it"
+    },
+    "preflight": {
+      "default": {},
+      "anyOf": [
+        {
+          "type": "boolean",
+          "const": false,
+          "description": "No preflight: every unit finds out for itself"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sessions": {
+              "default": "renew",
+              "description": "renew: an account whose saved session no longer works is signed in again (password-form and email-code sign-ins) before anything runs; check: its journeys are blocked instead; off: sessions aren't checked",
+              "type": "string",
+              "enum": [
+                "renew",
+                "check",
+                "off"
+              ]
+            },
+            "sessionPath": {
+              "description": "A path only a signed-in account can open (it sends anyone else to the sign-in page), to tell a working session. Default: the target's root",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "Checks made before a run spends model tokens or browser time; a problem blocks only the journeys and checks that depend on it"
+    },
+    "accessibility": {
+      "description": "Accessibility checks (axe-core) on the app's pages that explore and spec steps visit; needs the axe-core package",
+      "anyOf": [
+        {
+          "type": "boolean",
+          "const": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tags": {
+              "default": [
+                "wcag2a",
+                "wcag2aa",
+                "wcag21a",
+                "wcag21aa",
+                "wcag22aa"
+              ],
+              "description": "The axe-core rule tags to check: wcag2a, wcag2aa, wcag21aa, wcag22aa, best-practice, …",
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "disable": {
+              "default": [],
+              "description": "axe-core rule ids not to check, like color-contrast",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "exclude": {
+              "default": [],
+              "description": "CSS selectors of parts of pages to leave out, like a third-party widget",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pages": {
+              "default": 50,
+              "description": "The most pages one run checks",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "failOn": {
+              "default": "never",
+              "description": "Issues this severe or worse fail the step that found them. Default: never (they are filed as findings, and the step stands on its own checks)",
+              "type": "string",
+              "enum": [
+                "blocker",
+                "major",
+                "minor",
+                "note",
+                "never"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
       ]
     }
   },

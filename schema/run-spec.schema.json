@@ -29,6 +29,26 @@
         "pattern": "^[a-z0-9][a-z0-9-]*$"
       }
     },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      }
+    },
+    "units": {
+      "description": "Exactly these units, as `soundcheck list --json` names them",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "description": {
+      "description": "Why this run, in results.json and SUMMARY.md",
+      "type": "string",
+      "maxLength": 300
+    },
     "target": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*$"
@@ -78,6 +98,10 @@
       "type": "boolean"
     },
     "force": {
+      "type": "boolean"
+    },
+    "preflight": {
+      "description": "false skips the preflight, like --no-preflight",
       "type": "boolean"
     }
   },

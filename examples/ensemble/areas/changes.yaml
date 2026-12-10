@@ -3,6 +3,7 @@ title: D. Changes
 journeys:
   - id: change-end-to-end
     title: A Change from the planning chat to Accept
+    description: A small Change goes from the planning chat through the build to Accept, and the accepted edit lands in the project.
     as: owner-a
     steps:
       - explore:

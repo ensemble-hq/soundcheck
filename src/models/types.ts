@@ -1,8 +1,7 @@
 /**
  * What a runner needs from a model, whatever the provider: a conversation with tools that it
- * drives one turn at a time. Each provider keeps its own message history in its own shape.
- * Plugins: src/models/anthropic.ts (the Anthropic SDK) and src/models/openai-compatible.ts
- * (any server that speaks the OpenAI Chat Completions API: OpenAI, local servers, gateways).
+ * drives one turn at a time. The plugin, src/models/ai-sdk.ts, speaks to every provider through the
+ * Vercel AI SDK; tests and embedders can put their own in place with useModel.
  */
 export interface ToolDef {
   name: string;
@@ -27,10 +26,11 @@ export interface ToolResult {
 }
 
 export interface Usage {
+  /** Input tokens not read from or written to the prompt cache. */
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens?: number;
-  cacheCreationTokens?: number;
+  cacheWriteTokens?: number;
 }
 
 export interface Turn {

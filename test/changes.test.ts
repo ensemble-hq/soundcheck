@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { filesAt } from "../src/changes.js";
-import { Ledger, ledgerPath } from "../src/ledger.js";
+import { FileLedgerStore } from "../src/ledger.js";
 import { load } from "../src/load.js";
 import { run } from "../src/run.js";
 import { masterYaml, project, serve } from "./helpers.js";
@@ -47,9 +47,11 @@ test("checkout: a journey runs again only when a file it covers changes", async 
   assert.deepEqual((await statuses(dir, { kinds: ["script"] })).find((x) => x.startsWith("billing")), "billing:passed");
 
   // A pass older than changes.ttl doesn't stand.
-  const ledger = new Ledger(ledgerPath(dir));
-  const e = ledger.get("e2e:web/billing")!;
-  ledger.record("e2e:web/billing", { ...e, at: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+  // (Straight into the file: the store itself keeps the later of two entries.)
+  const file = path.join(dir, ".soundcheck", "ledger.json");
+  const d = JSON.parse(fs.readFileSync(file, "utf8"));
+  d.units["e2e:web/billing"].at = new Date(Date.now() - 25 * 3_600_000).toISOString();
+  fs.writeFileSync(file, JSON.stringify(d));
   assert.deepEqual((await statuses(dir)).find((x) => x.startsWith("billing")), "billing:passed");
 });
 
@@ -108,7 +110,7 @@ test("version URL: the files as the deployed commit has them, not the checkout",
     write("src/billing/a.ts", "2");
     deployed = commit("three");
     assert.deepEqual((await statuses(dir)).find((x) => x.startsWith("billing")), "billing:passed");
-    assert.equal(new Ledger(ledgerPath(dir)).get("e2e:web/billing")?.commit, deployed);
+    assert.equal((await new FileLedgerStore(path.join(dir, ".soundcheck", "ledger.json")).get(["e2e:web/billing"]))["e2e:web/billing"]?.commit, deployed);
 
     // A commit the repository doesn't have: can't tell, so it runs.
     deployed = "0123456789abcdef0123456789abcdef01234567";

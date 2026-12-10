@@ -1,6 +1,6 @@
 import type { Area, Journey, Severity } from "../contract.js";
 import type { RunContext } from "../context.js";
-import type { Spend, SpendSummary } from "../spend.js";
+import type { Spend, TokenUse } from "../spend.js";
 import type { ExpectationResult } from "./explore.js";
 
 export interface StepContext {
@@ -30,8 +30,8 @@ export interface StepResult {
   evidence?: string[];
   /** Values this step hands to later steps (its declared `outputs`). */
   outputs?: Record<string, string>;
+  /** Model tokens the step used (its agent and its judge), by kind and by model. */
+  tokens?: TokenUse;
   /** An explore step's expectations, each with its result and who decided it. */
   expectations?: ExpectationResult[];
-  /** Token and USD spend during this step (explore / judge / navigator). */
-  spend?: SpendSummary;
 }

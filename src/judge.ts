@@ -98,7 +98,7 @@ export async function judge(
   if (!cfg) return { error: `no model "${modelKey}" for the judge`, label: modelKey };
   const convo = (await modelFor(ctx, modelKey)).start({ system: JUDGE_SYSTEM, tools: [verdictTool] });
   const turn = await convo.send({ text: judgeText(ev), images: ev.screenshots });
-  spend.add(cfg, turn.usage, modelKey);
+  spend.add(cfg, turn.usage);
   const label = convo.label;
   if (turn.stop === "refused") return { error: "the judge declined", label };
   const c = turn.calls.find((x) => x.name === "verdict");

@@ -87,6 +87,23 @@ export function needs(p: Project): Need[] {
     }
     for (const ref of refs) out.push({ what: `Automated task "${t.id}": ${ref}`, probe: { ref } });
   }
+  if (m.security?.dependencies) out.push({ what: `For the dependency check: ${m.security.dependencies.tool === "npm-audit" ? "npm, and a package-lock.json" : "osv-scanner on PATH (https://google.github.io/osv-scanner/)"}${m.security.dependencies.tool ? "" : ", or npm audit with a package-lock.json"}` });
+  if (m.security?.secrets) out.push({ what: "For the secrets check: gitleaks on PATH (https://github.com/gitleaks/gitleaks)" });
+  if (m.security?.audit) out.push({ what: `For the code audit: the key of model "${m.security.audit.model ?? (m.models.auditor ? "auditor" : "explorer")}" (each changed source file is sent to it, with secret-shaped values replaced)` });
+  if (m.accessibility) out.push({ what: "For accessibility checks: the axe-core package (npm i -D axe-core)" });
+  const l = m.ledger;
+  if (l.kind === "postgres" || l.kind === "redis") {
+    out.push({ what: `A ${l.kind} database for the ledger, shared by every machine that runs Soundcheck (${l.kind === "postgres" ? `table ${l.table}, made if missing` : `keys under ${l.prefix}`}); npm i ${l.kind === "postgres" ? "pg" : "redis"}` });
+    if (isRef(l.url)) out.push({ what: `  its URL (${l.url})`, probe: { ref: l.url } });
+  }
+  for (const [what, place] of [
+    ["the ledger", l.kind === "s3" ? l : undefined],
+    ["run folders", m.outputs],
+  ] as const) {
+    if (!place) continue;
+    out.push({ what: `S3 bucket ${place.bucket} for ${what} (prefix ${place.prefix}), with read and write access; npm i @aws-sdk/client-s3` });
+    for (const ref of [place.endpoint, place.accessKeyId, place.secretAccessKey]) if (ref && isRef(ref)) out.push({ what: `  ${ref}`, probe: { ref } });
+  }
   if (m.findings.kind === "github-issues")
     out.push({ what: `Findings go to ${m.findings.repo} issues with label "${m.findings.label}": a token that can open issues there (${m.findings.token ?? "GITHUB_TOKEN or gh"})`, probe: m.findings.token ? { ref: m.findings.token } : undefined });
   return out;

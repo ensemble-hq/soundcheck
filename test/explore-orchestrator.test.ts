@@ -72,7 +72,7 @@ journeys:
           label: "fake-haiku",
           async send({ results }): Promise<Turn> {
             switch (navTurns++) {
-              case 0: return { ...turn([call("read_page", {})]), usage: { inputTokens: 50, outputTokens: 10, cacheCreationTokens: 200 } };
+              case 0: return { ...turn([call("read_page", {})]), usage: { inputTokens: 50, outputTokens: 10, cacheWriteTokens: 200 } };
               case 1:
                 return {
                   ...turn([
@@ -124,9 +124,9 @@ journeys:
   assert.ok(orchToolsCount > navToolsCount, "navigator receives fewer high-level tools than orchestrator");
 
   const results = JSON.parse(fs.readFileSync(path.join(r.ctx.outDir, "results.json"), "utf8"));
-  assert.ok(results.spend.byModel.explorer, "explorer spend recorded");
-  assert.ok(results.spend.byModel.navigator, "navigator spend recorded");
-  assert.ok(results.steps[0].spend.byModel.navigator.cacheReadTokens > 0);
+  assert.ok(results.spend.byModel["anthropic/claude-sonnet-5-5"], "explorer spend recorded");
+  assert.ok(results.spend.byModel["anthropic/claude-haiku-5-5"], "navigator spend recorded");
+  assert.ok(results.steps[0].tokens.byModel["anthropic/claude-haiku-5-5"].cacheRead > 0);
   const transcript = fs.readFileSync(path.join(r.ctx.outDir, "core/save/step-1-explore/transcript.jsonl"), "utf8");
   assert.match(transcript, /"actor":"navigator"/);
 });

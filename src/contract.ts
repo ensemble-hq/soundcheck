@@ -65,6 +65,7 @@ export const Target = z.object({
     ])
     .optional()
     .describe("Which commit the target runs, so a journey whose `covers` files are unchanged at that commit since it passed is not run again. Without it, every journey runs"),
+  health: z.string().optional().describe("A path (or a URL on an allowed host) that answers when the app is up, checked before a run spends anything. Default: the target's URL. Any answer below 500 counts as up"),
 });
 
 export const Severity = z.enum(["blocker", "major", "minor", "note"]);
@@ -123,11 +124,11 @@ export const Model = z.object({
     .object({
       input: z.number(),
       output: z.number(),
-      cacheRead: z.number().optional().describe("Cached input read price per 1M tokens"),
-      cacheWrite: z.number().optional().describe("Cache creation write price per 1M tokens"),
+      cacheRead: z.number().optional().describe("Default: the input price"),
+      cacheWrite: z.number().optional().describe("Default: the input price"),
     })
     .optional()
-    .describe("For the spend budget"),
+    .describe("Dollars per million tokens, for the spend budget"),
 });
 
 export const Budgets = z.object({
@@ -221,7 +222,10 @@ export const Precondition = z.union([
 
 const outputName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "letters, digits and _");
 /** Keys every step kind takes. */
+const description = z.string().max(300).optional().describe("One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change");
+
 const common = {
+  description,
   id: id.optional().describe("Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}"),
   cases: z.array(z.string().min(1)).optional().describe("Test case IDs covered by this step"),
   severity: Severity.optional().describe("Default severity for findings when this step fails"),
@@ -266,6 +270,7 @@ export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep, ApiS
 export const Journey = z.object({
   id,
   title: z.string().optional(),
+  description,
   covers: z.array(z.string()).optional().describe("Globs (from the repository root; `!` excludes) of the source files this journey exercises, added to the area's. With the target's `version`, a journey none of whose files changed since it passed is not run again"),
   as: id.optional().describe("The account the journey runs as. Required unless every step is manual or a script"),
   target: id.optional(),
@@ -298,6 +303,7 @@ export const AutomatedTask = z
   .object({
     id,
     title: z.string().optional(),
+    description,
     run: z.string().optional().describe("The command, run with sh in the repository root (or `cwd`). Exit 0 passes, 3 is blocked, anything else fails"),
     cwd: z.string().optional().describe("Where to run it, relative to the repository root"),
     timeout: Timeout.default("15m"),
@@ -327,6 +333,159 @@ export const AutomatedTask = z
   })
   .strict();
 export type AutomatedTask = z.infer<typeof AutomatedTask>;
+
+const failOn = z
+  .enum(["blocker", "major", "minor", "note"])
+  .default("major")
+  .describe("Findings this severe or worse fail the check; lesser ones are filed and it passes");
+/** `true` (its defaults) or the check's settings; either way an object once loaded. */
+const on = <T extends z.ZodObject>(o: T) =>
+  z
+    .union([z.literal(true), o])
+    .transform((v): z.output<T> => (v === true ? o.parse({}) : v) as z.output<T>)
+    .optional();
+
+/**
+ * Security checks that need no model: scanners on the checkout, and plain HTTP checks against the
+ * target. Each is `true` for its defaults, or an object. Each is a unit (`security:<check>`).
+ */
+export const SecurityChecks = z
+  .object({
+    dependencies: on(
+      z
+        .object({
+          tool: z.enum(["osv-scanner", "npm-audit"]).optional().describe("Default: osv-scanner when it is installed, else npm audit when there is a package-lock.json"),
+          path: z.string().default(".").describe("Where to scan, relative to `root`"),
+          inputs: z.array(z.string()).optional().describe("Globs whose change scans again. Default: lockfiles and manifests"),
+          ignore: z.array(z.string()).default([]).describe("Advisory ids (GHSA-…, CVE-…) accepted for now: not filed"),
+          failOn,
+        })
+        .strict(),
+    ).describe("Known vulnerabilities in the project's dependencies. Cached while the lockfiles are unchanged, for `changes.ttl` (new advisories come out daily)"),
+    secrets: on(
+      z
+        .object({
+          path: z.string().default(".").describe("Where to scan, relative to `root`"),
+          ignore: z.array(z.string()).default([]).describe("Globs of files whose findings aren't filed (fixtures, test keys)"),
+          failOn,
+        })
+        .strict(),
+    ).describe("Secrets in the checkout's files, found by gitleaks (the project's .gitleaks.toml counts). Values are never read into Soundcheck: gitleaks redacts them"),
+    headers: on(
+      z
+        .object({
+          pages: z.array(z.string()).min(1).default(["/"]).describe("Paths on the target to check"),
+          failOn,
+        })
+        .strict(),
+    ).describe("The target's security headers and cookies: HTTPS, HSTS, clickjacking protection, CSP, nosniff, cookie flags"),
+    exposed: on(
+      z
+        .object({
+          paths: z.array(z.string()).default([]).describe("More paths that must not be served, on top of the built-in list (.git, .env, keys, dumps, status pages)"),
+          failOn,
+        })
+        .strict(),
+    ).describe("Files and pages the target must not serve"),
+    audit: on(
+      z
+        .object({
+          model: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional().describe("A key of `models`. Default: `auditor` if there is one, else `explorer`"),
+          paths: z.array(z.string()).optional().describe("Globs (from `root`) of the files to read. Default: source files of the usual languages. Files that hold secrets (.env*, keys, certificates, credentials) are never read, whatever this says"),
+          exclude: z.array(z.string()).default([]).describe("Globs to leave out as well: generated code, fixtures"),
+          instructions: z.string().optional().describe("What matters most in this app: its tenancy model, its roles, the routes that handle money. Added to the auditor's instructions"),
+          maxFiles: z.number().int().positive().default(300).describe("The most files one run audits; files already audited and unchanged don't count"),
+          verify: z
+            .union([z.literal(false), z.object({ model: z.string().regex(/^[a-z0-9][a-z0-9-]*$/) })])
+            .optional()
+            .describe("Each finding is checked against the code by an independent model call before it is filed. Default: the audit's model, in a fresh conversation; `false` files them unchecked"),
+          failOn,
+        })
+        .strict(),
+    ).describe("An AI audit of the source code. Needs a model key. Incremental: only files that changed are read again. Values shaped like secrets are replaced before anything is sent"),
+  })
+  .strict();
+export type SecurityChecks = z.infer<typeof SecurityChecks>;
+
+/**
+ * What a run checks before it spends anything: the target answers, the keys it needs can be read,
+ * a browser starts, and each account's saved session still works.
+ */
+export const Preflight = z
+  .union([
+    z.literal(false).describe("No preflight: every unit finds out for itself"),
+    z
+      .object({
+        sessions: z
+          .enum(["renew", "check", "off"])
+          .default("renew")
+          .describe("renew: an account whose saved session no longer works is signed in again (password-form and email-code sign-ins) before anything runs; check: its journeys are blocked instead; off: sessions aren't checked"),
+        sessionPath: z.string().optional().describe("A path only a signed-in account can open (it sends anyone else to the sign-in page), to tell a working session. Default: the target's root"),
+      })
+      .strict(),
+  ])
+  .describe("Checks made before a run spends model tokens or browser time; a problem blocks only the journeys and checks that depend on it");
+export type Preflight = z.infer<typeof Preflight>;
+
+/**
+ * Accessibility: axe-core on every page of the app that explore and spec steps visit, once per
+ * page per run. Pages are told apart by their path, with ids taken out (/projects/:id).
+ */
+export const Accessibility = on(
+  z
+    .object({
+      tags: z
+        .array(z.string())
+        .min(1)
+        .default(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .describe("The axe-core rule tags to check: wcag2a, wcag2aa, wcag21aa, wcag22aa, best-practice, …"),
+      disable: z.array(z.string()).default([]).describe("axe-core rule ids not to check, like color-contrast"),
+      exclude: z.array(z.string()).default([]).describe("CSS selectors of parts of pages to leave out, like a third-party widget"),
+      pages: z.number().int().positive().default(50).describe("The most pages one run checks"),
+      failOn: z
+        .enum(["blocker", "major", "minor", "note", "never"])
+        .default("never")
+        .describe("Issues this severe or worse fail the step that found them. Default: never (they are filed as findings, and the step stands on its own checks)"),
+    })
+    .strict(),
+).describe("Accessibility checks (axe-core) on the app's pages that explore and spec steps visit; needs the axe-core package");
+export type Accessibility = NonNullable<z.infer<typeof Accessibility>>;
+
+/** Where in S3 (or anything that speaks its API: MinIO, R2, GCS's interop) something is kept. */
+const S3Place = {
+  bucket: z.string().min(1),
+  region: z.string().optional().describe("Default: AWS_REGION, else us-east-1"),
+  endpoint: Ref.optional().describe("For an S3-compatible server (MinIO, R2): its URL. Default: AWS, or AWS_ENDPOINT_URL_S3"),
+  accessKeyId: Ref.optional().describe("Default: the AWS SDK's own credential chain (env, profile, role)"),
+  secretAccessKey: Ref.optional(),
+};
+const namespace = z
+  .string()
+  .regex(/^[A-Za-z0-9._-]+$/)
+  .optional()
+  .describe("Keeps this project's entries apart from others' in a shared store. Default: the contract's name, in lower case with dashes");
+
+export const LedgerStore = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("file"), path: z.string().optional().describe("Relative to this file. Default: .soundcheck/ledger.json") }).strict(),
+    z
+      .object({
+        kind: z.literal("postgres"),
+        url: Ref.describe("A postgres:// connection string: keep it in the vault or the environment"),
+        table: z.string().regex(/^[a-z_][a-z0-9_]*$/).default("soundcheck_ledger").describe("Made if missing"),
+        namespace,
+      })
+      .strict(),
+    z.object({ kind: z.literal("redis"), url: Ref.describe("A redis:// or rediss:// URL"), prefix: z.string().default("soundcheck:ledger:"), namespace }).strict(),
+    z.object({ kind: z.literal("s3"), ...S3Place, prefix: z.string().default("soundcheck/ledger/"), namespace }).strict(),
+  ])
+  .describe("Where the ledger is kept. Workers on more than one machine share it through postgres, redis or s3. SOUNDCHECK_LEDGER overrides it: a file path, or a postgres://, redis://, rediss:// or s3://bucket/prefix URL");
+export type LedgerStore = z.infer<typeof LedgerStore>;
+
+export const Outputs = z
+  .discriminatedUnion("kind", [z.object({ kind: z.literal("s3"), ...S3Place, prefix: z.string().default("soundcheck/runs/") }).strict()])
+  .describe("Where each run's folder (results.json, SUMMARY.md, evidence) is uploaded when the run ends. SOUNDCHECK_OUTPUTS=s3://bucket/prefix overrides it");
+export type Outputs = z.infer<typeof Outputs>;
 
 export const Master = z.object({
   version: z.literal(1),
@@ -364,6 +523,11 @@ export const Master = z.object({
     })
     .prefault({}),
   automated: z.object({ tasks: z.array(AutomatedTask).min(1) }).optional().describe("The project's own tests, run on the checkout: unit and integration suites, type checks, linters, smoke tests"),
+  security: SecurityChecks.optional().describe("Security checks that need no model; journeys in `phase: security` areas run after them"),
+  ledger: LedgerStore.default({ kind: "file" }),
+  outputs: Outputs.optional(),
+  preflight: Preflight.prefault({}),
+  accessibility: Accessibility,
 });
 
 export const StepKindSchema = z.enum(["spec", "explore", "script", "manual", "api"]);
@@ -375,6 +539,9 @@ export const RunSpec = z
     name: z.string().optional(),
     phases: z.array(PhaseId).optional(),
     tasks: z.array(id).optional(),
+    checks: z.array(id).optional(),
+    units: z.array(z.string().min(1)).optional().describe("Exactly these units, as `soundcheck list --json` names them"),
+    description: z.string().max(300).optional().describe("Why this run, in results.json and SUMMARY.md"),
     target: id.optional(),
     wave: id.optional(),
     areas: z.array(id).optional(),
@@ -384,6 +551,7 @@ export const RunSpec = z
     fresh: z.boolean().optional(),
     keepGoing: z.boolean().optional(),
     force: z.boolean().optional(),
+    preflight: z.boolean().optional().describe("false skips the preflight, like --no-preflight"),
   })
   .strict();
 

@@ -21,7 +21,7 @@ Soundcheck never looks at the site to work out what to test. It runs exactly wha
 version: 1
 name: <product>
 targets:                     # one per environment; the first is the default
-  production: { url: https://app.example.com, hosts: ["*.preview.example.com"] }
+  production: { url: https://app.example.com, hosts: ["*.preview.example.com"], health: /api/health }
 vault: { kind: 1password, vault: "<Product> E2E", token: keychain:<product>-e2e-op }
 # or Bitwarden Secrets Manager (`bws secret list <project> --output json` with BWS_ACCESS_TOKEN):
 # vault: { kind: bitwarden, project: "00000000-0000-0000-0000-000000000000" }
@@ -40,6 +40,10 @@ budgets: { modelUsd: 50 }
 findings: { kind: github-issues, repo: <org>/<repo>, label: soundcheck }
 waves:                       # optional: which areas run together, and not before when
   - { id: first, areas: [accounts, core] }
+ledger: { kind: postgres, url: env:DATABASE_URL }   # optional: default a file; or redis, s3
+outputs: { kind: s3, bucket: <bucket>, prefix: soundcheck/runs/ }   # optional: upload run folders
+preflight: { sessionPath: /settings }   # optional: a page only a signed-in account can open
+accessibility: true          # optional: axe-core on the pages steps visit (npm i -D axe-core)
 ```
 
 Rules:
@@ -48,6 +52,10 @@ Rules:
 - **Accounts are made for testing.** Their email defaults to `<account>@<inbox domain>`, so every message to them can be read. Never put a person's own account here.
 - **`app.notes` is what the agents know about the product.** Use the product's own words for its nouns, so a goal like "start a Change" makes sense.
 - **Hosts:** only list hosts the app itself lives on. Integration hosts (github.com and so on) are added for the accounts that use them.
+- **`ledger` and `outputs` only matter off one machine.** Leave them out for a person or a single CI runner. When runs are spread over workers (a job queue, a workflow engine), give the ledger a `postgres`, `redis` or `s3` store so they share what passed, and `outputs` an S3 bucket so run folders don't stay on a worker. Their URLs and keys are references like any secret; the worker can set `SOUNDCHECK_LEDGER` and `SOUNDCHECK_OUTPUTS` instead.
+- **`health`** is a path that answers when the app is up (a health or status endpoint), for preflight. Without it, the target's URL is asked; any answer below 500 counts.
+- **`preflight.sessionPath`** is a page that sends a signed-out visitor to the sign-in page (settings, a dashboard). Without it, preflight opens the target's root, which tells nothing if the root is a public landing page. Leave `sessions: renew` (the default) for unattended runs: an expired session is signed in again before anything runs. `check` blocks the account's journeys instead, for sign-ins that send email someone would notice.
+- **`accessibility`**: turn it on for apps people use in a browser. `tags` picks the standard (default WCAG 2.2 AA and below); `disable` takes axe rule ids the team has accepted; `exclude` takes CSS selectors of third-party widgets the team can't fix. Leave `failOn` at `never` to start, and raise it (`major`) once the backlog is cleared, so new problems fail the step that finds them.
 - **Pick the sign-in kind** from what the login page does: `password-form` (with `emailCode` if it can ask for an emailed code), `email-code` (email, then a code or link), `human-once` (a person signs in once; for sites with CAPTCHAs or hardware keys), or `none`.
 
 ## Automated tasks: the project's own tests
@@ -80,6 +88,30 @@ automated:
 - Leave out anything slow and flaky against third parties: that belongs in an area, on the real deployment.
 
 `phases: [automated, e2e, security]` sets the order (that one is the default), and `onFail: continue` runs later phases after one fails (by default a failure stops them).
+
+## Security checks that need no model
+
+```yaml
+security:
+  audit: { instructions: "Each project belongs to one team; only its members may see or change it." }
+  dependencies: true                  # osv-scanner (or npm audit) on the checkout
+  secrets: { ignore: ["test/fixtures/**"] }   # gitleaks on the checkout
+  headers: { pages: [/, /login, /app] }       # the target's headers and cookies
+  exposed: { paths: [/admin/debug, /metrics] }  # more paths that must not be served
+```
+
+- **Turn on the four scanners** unless there's a reason not to, and `audit` when a model key is available. `true` takes a check's defaults.
+- **`dependencies`** needs osv-scanner on PATH (it reads every lockfile it knows), or `tool: npm-audit` with a package-lock.json. `ignore` takes advisory ids the team has accepted (`GHSA-…`, `CVE-…`); write down why in a comment.
+- **`secrets`** needs gitleaks on PATH. If the repository has a `.gitleaks.toml`, it counts. Put test fixtures with fake keys in `ignore` rather than turning the check off.
+- **`headers.pages`**: the sign-in page and a page behind it, as well as `/`. A target on `http://localhost` gets no HTTPS findings.
+- **`exposed.paths`**: admin, debug and metrics paths the app has that must not be public, from its routes and its server config.
+- **`audit`** needs a model: it uses `models.auditor` if there is one, else `explorer`. Write `instructions` from what you know of the app: its tenancy model (what a user must never see of another's), its roles, the routes that touch money or other people's data. Put generated code and fixtures in `exclude`. `maxFiles` (default 300) caps one run; unchanged files don't count, so a large codebase gets through over a few runs. `verify` defaults to the same model in a fresh conversation; a different model family is a stronger second opinion.
+- **`failOn`** on any check (default `major`): findings this severe or worse fail it; lesser ones are filed and it passes.
+- In CI, install the scanners before the run (both have release binaries and GitHub Actions). Without one, its check is blocked, never passed.
+
+## Descriptions
+
+Give every automated task, area, journey and step a `description`: one or two sentences on what it checks, in the product's words ("A note typed in is saved and shown again after a reload", not "tests NoteEditor"). They are what a person or an agent reads in `soundcheck list --json` to choose what to run for a change, so say what behaviour breaks if it fails, and name the feature the way the code and the team do. A step whose goal already says it all can go without.
 
 ## Area files: areas/<area>.yaml
 
