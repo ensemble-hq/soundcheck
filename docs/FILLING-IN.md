@@ -48,6 +48,7 @@ Rules:
 
 - **No secret is ever a value.** A field that holds one takes a reference: `vault:<item>/<field>`, `env:<NAME>` or `keychain:<service>`. The account's password lives in the vault item named by `credentials` (default `app-<account>`), field `password`.
 - **Accounts are made for testing.** Their email defaults to `<account>@<inbox domain>`, so every message to them can be read. Never put a person's own account here.
+- **The inbox** is `cloudflare-worker` (the Worker in `inbox-worker/`, behind a catch-all on a test domain) or `http`: any service that answers one URL with an address's mail, bodies included, given a bearer token by reference. If something already catches the app's mail (a mail catcher in front of staging, the platform the app runs on), use `http`; [HTTP-INBOX.md](HTTP-INBOX.md) is what it must answer.
 - **`app.notes` is what the agents know about the product.** Use the product's own words for its nouns, so a goal like "start a Change" makes sense.
 - **Hosts:** only list hosts the app itself lives on. Integration hosts (github.com and so on) are added for the accounts that use them.
 - **`ledger` and `outputs` only matter off one machine.** Leave them out for a person or a single CI runner. When runs are spread over workers (a job queue, a workflow engine), give the ledger a `postgres`, `redis` or `s3` store so they share what passed, and `outputs` an S3 bucket so run folders don't stay on a worker. Their URLs and keys are references like any secret; the worker can set `SOUNDCHECK_LEDGER` and `SOUNDCHECK_OUTPUTS` instead.
@@ -87,6 +88,48 @@ automated:
 
 `phases: [automated, e2e, security]` sets the order (that one is the default), and `onFail: continue` runs later phases after one fails (by default a failure stops them).
 
+## The project's own test suites, as steps
+
+A task runs a command and says passed or failed. When the counts matter (how many tests, which failed and why, how far a running suite has got), or when a run should test only what a change touches, make each suite a `suite` step in an area of `kind: tests`:
+
+```yaml
+# areas/unit.yaml
+id: unit
+title: Unit tests
+kind: tests                  # runs in the automated phase, after the tasks, on the checkout
+journeys:
+  - id: api
+    description: The API's unit tests.
+    steps:
+      - suite:
+          cwd: packages/api                                   # from the repository root
+          run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/unit.xml {files}
+          report: { junit: packages/api/reports/unit.xml }    # from the repository root
+          related: npx vitest related --run --passWithNoTests --reporter=default --reporter=junit --outputFile.junit=reports/unit.xml {files}
+          patterns: ["packages/api/**/*.test.ts"]
+          timeout: 20m
+  - id: worker
+    steps:
+      - suite: { cwd: worker, run: "python -m pytest --junitxml=reports/junit.xml", report: { junit: worker/reports/junit.xml }, patterns: ["worker/tests/**/test_*.py"] }
+```
+
+- **`run`** is the test command, run with sh in `cwd`. Make it non-interactive (`vitest run`, not `vitest`). `{files}` is where test files go when only some run (below); it is nothing when the whole suite runs.
+- **`report`** names a report the command writes, from the repository root: `junit` (vitest, jest-junit, pytest `--junitxml`, `node --test --test-reporter=junit`, go-junit-report), `tap` (`node --test --test-reporter=tap`, tape), or `jest` (`jest --json --outputFile=…`). Make the command write it every run (create its folder first if the tool won't). Without a report, Soundcheck reads the log's own summary (vitest, jest, pytest, go test, cargo, mocha, node:test, or TAP), and failing that only the exit code says. A report or summary with a failure fails the step whatever the exit code; exit 0 with no tests counted is `skipped` ("no tests ran"); 126 and 127 (the command isn't there) and 3 are blocked.
+- **The result:** passed, failed and skipped counts (null where the output doesn't say: `go test` without `-v` doesn't name what passed), and each failure's name, message and trace, in results.json's `tests` and in the events. While it runs, frameworks that say each test as they go (TAP, pytest) report their counts so far.
+- **`related`** and **`patterns`** are for `--changed` (below). Give `related` when the runner has a "related tests" mode: `npx vitest related --run --passWithNoTests {files}`, `npx jest --findRelatedTests --passWithNoTests {files}`. `--passWithNoTests` matters: a change can touch no test at all. Give `patterns` (globs from the repository root) for the suite's test files, so a runner without one can run just the changed tests.
+- **`env`** takes references, like a script's.
+- Keep the tasks for what has no tests to count (type checks, linters, builds); a suite step for each test suite.
+
+### Running only what a change touches
+
+`soundcheck run --changed changed.txt`, with the change's files one per line from the repository root (`git diff --name-only main... > changed.txt`; `-` reads them from stdin), runs:
+
+- **journeys** whose `covers` (their area's and their own) match a changed file, and those without `covers` (they can't say what they touch, so they run). A changed file in `changes.always` runs them all. Others aren't selected.
+- **suite steps** on what the change reaches: `related` with the changed files as `{files}`; else, with `patterns`, only the changed files that are test files, given to `run` as `{files}` (or after it); else the whole suite. Files are given relative to the suite's `cwd`, each quoted; files the change deleted are left out. Nothing to run makes the step `skipped`. A changed file in `changes.always` runs the whole suite.
+- **automated tasks** as usual: their `inputs` already decide.
+
+`soundcheck list --changed changed.txt` shows what that run would do. `--journey` narrows it further: ids, or `<area>/<journey>` where two areas use the same id.
+
 ## Security checks that need no model
 
 ```yaml
@@ -113,7 +156,7 @@ Give every automated task, area, journey and step a `description`: one or two se
 
 ## Area files: areas/<area>.yaml
 
-One file per area of the product. An area holds journeys; a journey is a list of steps run in order as one account (`as`). A step that fails or is blocked ends its journey. An area runs in the `e2e` phase, or with `phase: security` in the security phase: use that for isolation and access checks (an outsider trying another account's URLs, a viewer trying to edit), which run after the e2e phase.
+One file per area of the product. An area holds journeys; a journey is a list of steps run in order as one account (`as`). A step that fails or is blocked ends its journey. An area's `kind` says what it holds: `e2e` (the default: journeys through the app), `security` (isolation and access checks: an outsider trying another account's URLs, a viewer trying to edit) or `tests` (the project's own suites, [above](#the-projects-own-test-suites-as-steps)). Results and events group by it. The kind sets the phase it runs in: `tests` in the automated phase, `e2e` in the e2e phase, `security` in the security phase, after the e2e one. `phase:` can say otherwise; an area with only `phase: security` is of kind `security`.
 
 ```yaml
 # yaml-language-server: $schema=node_modules/@ensemble-hq/soundcheck/schema/area.schema.json
@@ -175,6 +218,7 @@ Choosing a step kind:
 | `api` | A fact another system, or the app's own API, can confirm: a record created, a webhook's effect. One HTTP call, checked by the runner (below). |
 | `script` | It isn't a browser: load, an API sweep, a CLI, a restart drill. Exit 0 passes, 3 is blocked, anything else fails. |
 | `manual` | Only a person can: a phone, a voice, a hardware key, an app store, a judgment of taste. |
+| `suite` | The project's own test suite, with its counts and failures ([above](#the-projects-own-test-suites-as-steps)). In a `kind: tests` area. |
 
 Writing a good explore step:
 
@@ -185,6 +229,22 @@ Writing a good explore step:
 - **Prefer a typed check** wherever the expectation can be stated exactly (below): the runner verifies it, so it doesn't rest on the agent's word.
 - Name things by what the person sees (button labels, page titles), not by CSS.
 - Anything destructive (deleting, inviting, paying) only when the goal says so. Payments only with a `stripe-test` integration.
+
+## Case IDs and severity
+
+When the project has a test plan with numbered cases (a QA playbook, a launch checklist), give each step the IDs of the cases it carries, spelled as the plan spells them, and the plan's severity for them:
+
+```yaml
+- explore:
+    goal: Invite viewer@e2e.example.com to the run's document as a viewer.
+    expect: [The invitation shows as pending]
+  cases: [S-03, S-04]
+  severity: major              # blocker, major, minor or note
+```
+
+- **`cases`** show in results.json, SUMMARY.md, the events and `soundcheck list`, so a run can be read against the plan. Every finding filed for the step starts with them (`S-03, S-04: …`), and its issue lists them. A step that carries no case can say `cases: []`.
+- **`severity`** is how bad it is when the step fails. A failed step with a severity (or cases) is filed as a finding at that severity, unless it filed one itself; an explore agent's findings for the step are never lower than it; a manual check answered "no" takes it. Without one, findings the runner files are `major`. A host applies its thresholds ("block on major or worse") to findings' severities.
+- A plan's own words map onto the four: "critical" or "P0" is `blocker`, "polish" or "cosmetic" is `note`.
 
 ## Typed checks
 

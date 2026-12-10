@@ -26,7 +26,7 @@ export async function runManual(sc: StepContext, step: z.infer<typeof ManualStep
       const a = (await rl.question(`  ${c}\n    ok? [y/n/s=skip] `)).trim().toLowerCase();
       if (a.startsWith("n")) {
         const what = (await rl.question("    what happened? ")).trim();
-        await fileFinding(sc.ctx, { title: c, severity: "major", what: what || "Failed a manual check.", area: sc.area.id, journey: sc.journey.id, step: sc.index, by: m.who });
+        await fileFinding(sc.ctx, { title: c, severity: step.severity ?? "major", what: what || "Failed a manual check.", area: sc.area.id, journey: sc.journey.id, step: sc.index, by: m.who, ...(step.cases?.length ? { cases: step.cases } : {}) });
         failed++;
       }
     }

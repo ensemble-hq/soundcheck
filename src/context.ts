@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Filed } from "./findings.js";
 import { Inbox } from "./inbox.js";
 import { targetOf, type Project } from "./load.js";
 import { Vault } from "./secrets.js";
@@ -21,6 +22,8 @@ export interface RunContext {
   stateDir: string;
   outDir: string;
   target: ReturnType<typeof targetOf>;
+  /** Called after each finding is filed in this process (a run uses it for its `finding` events). */
+  onFinding?: (f: Filed) => void;
 }
 
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "").replace(/^(\d{8})/, "$1-");

@@ -11,7 +11,8 @@
     ".": "./dist/index.js",
     "./test": "./dist/test.js",
     "./schema.json": "./schema/soundcheck.schema.json",
-    "./area.schema.json": "./schema/area.schema.json"
+    "./area.schema.json": "./schema/area.schema.json",
+    "./events.schema.json": "./schema/events.schema.json"
   },
   "files": [
     "dist",

@@ -36,11 +36,12 @@ function attrs(s: string): Record<string, string> {
 
 export function readJunit(xml: string): JunitReport {
   const r: JunitReport = { tests: 0, failed: 0, skipped: 0, failures: [] };
-  for (const m of xml.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
+  // A tag ends at a `>` outside quotes: node:test leaves `>` unescaped in attribute values.
+  for (const m of xml.matchAll(/<testcase\b((?:[^>"']|"[^"]*"|'[^']*')*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
     r.tests++;
     const a = attrs(m[1]);
     const body = m[2] ?? "";
-    const bad = body.match(/<(failure|error)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/);
+    const bad = body.match(/<(failure|error)\b((?:[^>"']|"[^"]*"|'[^']*')*?)(?:\/>|>([\s\S]*?)<\/\1>)/);
     if (bad) {
       r.failed++;
       const fa = attrs(bad[2]);

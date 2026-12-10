@@ -17,7 +17,7 @@ import { checkKind, describeCheck, fillCheck, runCheck } from "../checks.js";
 import { PageCondition, checkPage, describe as describeCondition, poll } from "../conditions.js";
 import type { ExploreStep, TypedCheck } from "../contract.js";
 import { tagged } from "../context.js";
-import { fileFinding } from "../findings.js";
+import { fileFinding, raise } from "../findings.js";
 import { judge, judgeText, type JudgeEvidence, type JudgeVerdict } from "../judge.js";
 import { credentialsItem, emailOf } from "../load.js";
 import { modelFor } from "../models/index.js";
@@ -394,7 +394,8 @@ export async function runExplore(sc: StepContext, step: Explore, outputs: Record
       }
       case "report_finding": {
         const shot = await shoot("finding");
-        const f = await fileFinding(ctx, { ...input, area: sc.area.id, journey: sc.journey.id, step: sc.index, account, url: page.url(), evidence: [shot], by: convo.label });
+        const own = sc.journey.steps[sc.index];
+        const f = await fileFinding(ctx, { ...input, severity: raise(input.severity, own?.severity), ...(own?.cases?.length ? { cases: own.cases } : {}), area: sc.area.id, journey: sc.journey.id, step: sc.index, account, url: page.url(), evidence: [shot], by: convo.label });
         findings++;
         sc.log(`  finding [${f.severity}] ${f.title}${f.issue ? ` ${f.issue}` : ""}`);
         return { text: "reported" };

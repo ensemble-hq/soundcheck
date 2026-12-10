@@ -14,6 +14,15 @@
     "description": {
       "type": "string"
     },
+    "kind": {
+      "description": "What the area holds: tests (the project's own test suites), e2e (journeys through the app) or security (isolation and access probes). Shown in results and events, for grouping. Default: from `phase` (automated → tests, security → security, e2e → e2e)",
+      "type": "string",
+      "enum": [
+        "tests",
+        "e2e",
+        "security"
+      ]
+    },
     "covers": {
       "description": "Globs (from the repository root) of the source files every journey in this area exercises",
       "type": "array",
@@ -22,10 +31,10 @@
       }
     },
     "phase": {
-      "default": "e2e",
-      "description": "The phase this area runs in: security for isolation and access checks on the live target",
+      "description": "The phase this area runs in: automated on the checkout (after the automated tasks), e2e on the target, security for isolation and access checks on the live target. Default: from `kind` (tests → automated, security → security), else e2e",
       "type": "string",
       "enum": [
+        "automated",
         "e2e",
         "security"
       ]
@@ -290,6 +299,25 @@
                           }
                         ]
                       }
+                    },
+                    "cases": {
+                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "severity": {
+                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     }
                   },
                   "required": [
@@ -788,6 +816,25 @@
                           }
                         ]
                       }
+                    },
+                    "cases": {
+                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "severity": {
+                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     }
                   },
                   "required": [
@@ -1025,6 +1072,25 @@
                           }
                         ]
                       }
+                    },
+                    "cases": {
+                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "severity": {
+                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     }
                   },
                   "required": [
@@ -1250,6 +1316,25 @@
                           }
                         ]
                       }
+                    },
+                    "cases": {
+                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "severity": {
+                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     }
                   },
                   "required": [
@@ -1575,10 +1660,343 @@
                           }
                         ]
                       }
+                    },
+                    "cases": {
+                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "severity": {
+                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
                     }
                   },
                   "required": [
                     "api"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "suite": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The test command, run with sh in `cwd`. `{files}`, if it has it, is replaced by the test files to run (nothing when the whole suite runs)"
+                        },
+                        "cwd": {
+                          "description": "The suite's folder, relative to the repository root. Default: the root",
+                          "type": "string"
+                        },
+                        "timeout": {
+                          "default": "15m",
+                          "type": "string",
+                          "pattern": "^\\d+[smh]$"
+                        },
+                        "patterns": {
+                          "description": "Globs (from the repository root; `!` excludes) of this suite's test files. With --changed and no `related`, only the changed files that match them run (given to `run` as {files}, or after it)",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "related": {
+                          "description": "With --changed: the command that runs only the tests related to the changed files, with {files} where they go, like `npx vitest related --run --passWithNoTests {files}` or `npx jest --findRelatedTests --passWithNoTests {files}`",
+                          "type": "string"
+                        },
+                        "report": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "junit": {
+                                  "type": "string",
+                                  "description": "A JUnit XML file (vitest, jest-junit, pytest --junitxml, node --test-reporter=junit, go-junit-report)"
+                                }
+                              },
+                              "required": [
+                                "junit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tap": {
+                                  "type": "string",
+                                  "description": "A TAP file (node --test-reporter=tap, tape, prove)"
+                                }
+                              },
+                              "required": [
+                                "tap"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "jest": {
+                                  "type": "string",
+                                  "description": "Jest's JSON report (jest --json --outputFile=…)"
+                                }
+                              },
+                              "required": [
+                                "jest"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ],
+                          "description": "A report the command writes, relative to the repository root. Without one (or when it is missing or doesn't read), the log's own summary is read, and failing that, the exit code is the result"
+                        },
+                        "env": {
+                          "description": "Values may be references (vault:, env:, keychain:), resolved when the step runs, and ${step.<id>.<name>}",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "run"
+                      ],
+                      "additionalProperties": false,
+                      "description": "A test suite: the project's own test command, its passed, failed and skipped counts, and each failure's message and trace"
+                    },
+                    "description": {
+                      "description": "One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change",
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "id": {
+                      "description": "Names the step, so later steps in the journey can use its outputs as ${step.<id>.<name>}",
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]*$"
+                    },
+                    "outputs": {
+                      "description": "Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "preconditions": {
+                      "description": "Run before the step, in order, to put things in a known state; one that fails blocks the step",
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "script": {
+                                "type": "object",
+                                "properties": {
+                                  "run": {
+                                    "type": "string"
+                                  },
+                                  "timeout": {
+                                    "default": "10m",
+                                    "type": "string",
+                                    "pattern": "^\\d+[sm]$"
+                                  },
+                                  "env": {
+                                    "description": "Values may be references (vault:, env:, keychain:), resolved when the step runs, and ${step.<id>.<name>}",
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "interactive": {
+                                    "default": false,
+                                    "description": "The script talks to a person at the terminal (a drill): it gets the terminal's input, and its output is shown as well as logged",
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "run"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "script"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Run a command first (to seed a record, reset an account); exit 0 or the step is blocked"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "api": {
+                                "type": "object",
+                                "properties": {
+                                  "url": {
+                                    "type": "string",
+                                    "description": "A path on the target, or a full URL on an allowed host"
+                                  },
+                                  "method": {
+                                    "default": "GET",
+                                    "type": "string",
+                                    "enum": [
+                                      "GET",
+                                      "POST",
+                                      "PUT",
+                                      "PATCH",
+                                      "DELETE",
+                                      "HEAD"
+                                    ]
+                                  },
+                                  "token": {
+                                    "description": "The token, by reference (vault:<item>/<field>, env:<NAME>, keychain:<service>), sent as `Authorization: Bearer <token>`",
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "tokenHeader": {
+                                    "description": "Send the token, as it is, in this header instead",
+                                    "type": "string"
+                                  },
+                                  "headers": {
+                                    "description": "Values may be references, resolved when the call is made",
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "body": {
+                                    "description": "Sent as JSON"
+                                  },
+                                  "status": {
+                                    "description": "The status, or statuses, to accept. Default: any 2xx",
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  "json": {
+                                    "description": "JSON paths in the answer, and what each must be: { \"$.items[0].state\": \"ready\", \"$.items.length\": 2, \"$.id\": { exists: true } }",
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "type": "null"
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "matches": {
+                                              "type": "string",
+                                              "description": "A regular expression the value (as text) matches"
+                                            }
+                                          },
+                                          "required": [
+                                            "matches"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "exists": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": [
+                                            "exists"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "within": {
+                                    "description": "Poll until true, for at most this long (30s, 2m). Default: check once",
+                                    "type": "string",
+                                    "pattern": "^\\d+(\\.\\d+)?[sm]$"
+                                  }
+                                },
+                                "required": [
+                                  "url"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "api"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Make an HTTP call first, and check its answer; with within (GET or HEAD), wait for a state"
+                          }
+                        ]
+                      }
+                    },
+                    "cases": {
+                      "description": "IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "severity": {
+                      "description": "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
+                      "type": "string",
+                      "enum": [
+                        "blocker",
+                        "major",
+                        "minor",
+                        "note"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "suite"
                   ]
                 }
               ]

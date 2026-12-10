@@ -105,8 +105,8 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
 
   // Phases and automated tasks.
   for (const [i, ph] of (m.phases ?? []).entries()) {
-    const has = ph === "automated" ? !!m.automated : (ph === "security" && !!m.security) || areas.some((a) => a.phase === ph);
-    need(has, masterFile, `phases.${i}`, ph === "automated" ? "no `automated` tasks" : ph === "security" ? "no `security` checks and no area has `phase: security`" : "no area has `phase: e2e` (the default)");
+    const has = (ph === "automated" && !!m.automated) || (ph === "security" && !!m.security) || areas.some((a) => a.phase === ph);
+    need(has, masterFile, `phases.${i}`, ph === "automated" ? "no `automated` tasks and no area of `kind: tests`" : ph === "security" ? "no `security` checks and no area has `phase: security`" : "no area has `phase: e2e` (the default)");
     need((m.phases ?? []).indexOf(ph) === i, masterFile, `phases.${i}`, `"${ph}" is listed twice`);
   }
   const root = path.resolve(dir, m.root);
@@ -161,6 +161,16 @@ export function load(dirOrFile: string): { project: Project | null; problems: Pr
         if ("api" in s) for (const [k, p] of Object.entries(s.outputs ?? {})) need(p.startsWith("$"), f, `${sat}.outputs.${k}`, `an api step's output is a JSON path, like $.id`);
         for (const [pi, p] of (s.preconditions ?? []).entries()) if ("api" in p) checkProblems({ api: p.api, within: p.api.within }, j.as).forEach((msg) => problems.push({ file: f, where: `${sat}.preconditions.${pi}`, message: msg }));
         if ("spec" in s) need(fs.existsSync(path.resolve(dir, s.spec)), f, `${at}.steps.${si}.spec`, `no file ${s.spec}`);
+        if ("suite" in s) {
+          const su = s.suite;
+          const inside = (rel: string) => !path.isAbsolute(rel) && !path.relative(root, path.resolve(root, rel)).split(path.sep).includes("..");
+          if (su.cwd) need(inside(su.cwd) && fs.existsSync(path.resolve(root, su.cwd)), f, `${sat}.suite.cwd`, `no folder ${su.cwd} in the repository`);
+          for (const rel of Object.values(su.report ?? {})) need(inside(rel), f, `${sat}.suite.report`, `${rel} is outside the repository`);
+          if (su.related !== undefined) need(su.related.includes("{files}"), f, `${sat}.suite.related`, "related needs {files}, where the changed files go");
+          if (su.patterns) need(su.patterns.some((g) => !g.startsWith("!")), f, `${sat}.suite.patterns`, "patterns only exclude: add a glob that matches test files");
+          if (s.outputs) problems.push({ file: f, where: `${sat}.outputs`, message: "suite steps have no outputs" });
+        }
+        if (s.cases) need(new Set(s.cases).size === s.cases.length, f, `${sat}.cases`, "a case is listed twice");
         if ("explore" in s) need(!!m.models[s.explore.model], f, `${at}.steps.${si}.explore.model`, `no model "${s.explore.model}" in \`models\``);
         if ("explore" in s && s.explore.judge) need(!!m.models[s.explore.judge.model], f, `${at}.steps.${si}.explore.judge.model`, `no model "${s.explore.judge.model}" in \`models\``);
         const checks: Array<[string, TypedCheck]> =

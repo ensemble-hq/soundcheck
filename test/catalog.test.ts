@@ -66,7 +66,7 @@ test("the catalog: every unit, what it checks, what it depends on, and whether i
     assert.match(lint.recheck, / --unit automated:lint$/);
     const save = c.units.find((u) => u.unit === "e2e:web/save")!;
     assert.equal(save.description, "A note typed in is saved and shown again after a reload.");
-    assert.deepEqual(save.area, { id: "web", title: "Web", description: "The web app's pages." });
+    assert.deepEqual(save.area, { id: "web", title: "Web", kind: "e2e", description: "The web app's pages." });
     assert.deepEqual(save.inputs, ["src/web/**"]);
     assert.deepEqual(save.steps, [
       { n: 1, kind: "script", description: "Types a note and saves it.", what: "true" },

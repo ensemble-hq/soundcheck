@@ -19,7 +19,12 @@ export function needs(p: Project): Need[] {
   const m = p.master;
   const out: Need[] = [];
   if (m.inbox) {
-    out.push({ what: `An inbox for *@${m.inbox.domain}: deploy inbox-worker/ and route the domain's mail to it (catch-all)` });
+    out.push({
+      what:
+        m.inbox.kind === "http"
+          ? `An inbox for *@${m.inbox.domain}: a service that lists each address's mail at its URL (docs/HTTP-INBOX.md)`
+          : `An inbox for *@${m.inbox.domain}: deploy inbox-worker/ and route the domain's mail to it (catch-all)`,
+    });
     out.push({ what: `Inbox URL (${m.inbox.url})`, probe: { ref: m.inbox.url } });
     out.push({ what: `Inbox token (${m.inbox.token})`, probe: { ref: m.inbox.token } });
   }
@@ -76,6 +81,10 @@ export function needs(p: Project): Need[] {
       }
   for (const ref of apiTokens) out.push({ what: `API token for checks: ${ref}`, probe: { ref } });
   const isRef = (v: string) => /^(vault|env|keychain):/.test(v);
+  for (const a of p.areas)
+    for (const j of a.journeys)
+      for (const st of j.steps)
+        if ("suite" in st) for (const v of Object.values(st.suite.env ?? {})) if (isRef(v)) out.push({ what: `Suite in ${a.id}/${j.id}: ${v}`, probe: { ref: v } });
   for (const t of m.automated?.tasks ?? []) {
     const refs = new Set<string>();
     for (const v of [...Object.values(t.env ?? {}), ...Object.values(t.serve?.env ?? {})]) if (isRef(v)) refs.add(v);

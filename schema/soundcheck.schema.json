@@ -168,6 +168,37 @@
             "url",
             "token"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "http",
+              "description": "Any service that lists the mail sent to an address: GET <url>?to=<address>&since=<epoch ms> with `Authorization: Bearer <token>`, answering { messages: [...] } (docs/HTTP-INBOX.md)"
+            },
+            "domain": {
+              "type": "string",
+              "description": "The domain the test accounts' addresses are at (<account>@<domain>)"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The URL that lists messages, or a reference to it"
+            },
+            "token": {
+              "type": "string",
+              "pattern": "^(vault|env|keychain):.+",
+              "description": "The bearer token, by reference (vault:, env:, keychain:); never the value"
+            }
+          },
+          "required": [
+            "kind",
+            "domain",
+            "url",
+            "token"
+          ],
+          "additionalProperties": false
         }
       ]
     },

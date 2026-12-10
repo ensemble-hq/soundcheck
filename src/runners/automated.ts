@@ -19,11 +19,11 @@ import path from "node:path";
 import { describeCheck, runCheck } from "../checks.js";
 import type { AutomatedTask } from "../contract.js";
 import type { RunContext } from "../context.js";
-import { readJunit, type FailedTest } from "../junit.js";
+import { readJunit } from "../junit.js";
 import { fingerprint, type Ledger, type LedgerEntry } from "../ledger.js";
 import type { Project } from "../load.js";
 import { redact, resolveRef } from "../secrets.js";
-import type { StepResult } from "./types.js";
+import type { StepResult, TaskTests } from "./types.js";
 
 export const toMs = (d: string) => Number(d.slice(0, -1)) * ({ s: 1000, m: 60_000, h: 3_600_000 }[d.slice(-1)] ?? 1000);
 
@@ -83,7 +83,7 @@ export async function planAutomated(p: Project, ledger: Ledger | null, o: { only
 }
 
 export interface TaskResult extends StepResult {
-  tests?: { total: number; failed: number; skipped: number; failures: FailedTest[] };
+  tests?: TaskTests;
 }
 
 /** Runs one task (its server, checks and command), with its evidence in `dir`. */
@@ -167,7 +167,7 @@ export async function runTask(ctx: RunContext, task: AutomatedTask, dir: string)
       const f = path.resolve(root, task.report.junit);
       if (fs.existsSync(f) && fs.statSync(f).mtimeMs >= started - 1000) {
         const r = readJunit(fs.readFileSync(f, "utf8"));
-        tests = { total: r.tests, failed: r.failed, skipped: r.skipped, failures: r.failures.map((x) => ({ ...x, message: redact(x.message) })) };
+        tests = { total: r.tests, passed: r.tests - r.failed - r.skipped, failed: r.failed, skipped: r.skipped, failures: r.failures.map((x) => ({ ...x, message: redact(x.message) })) };
         evidence.push(f);
         if (r.failed) failed = true;
         parts.push(`${r.tests - r.failed - r.skipped} passed, ${r.failed} failed, ${r.skipped} skipped${r.failures[0] ? `; first: ${r.failures[0].name}: ${r.failures[0].message}` : ""}`);
@@ -214,9 +214,9 @@ function stopLiveOnExit() {
 
 /**
  * Starts `cmd` with sh in its own process group (so stopping it stops what it started), its
- * output redacted into `logFile`.
+ * output redacted into `logFile` (and, redacted, to `onOutput` as it comes).
  */
-export function start(cmd: string, cwd: string, env: Record<string, string | undefined>, logFile: string): Proc {
+export function start(cmd: string, cwd: string, env: Record<string, string | undefined>, logFile: string, onOutput?: (text: string) => void): Proc {
   const log = fs.createWriteStream(logFile);
   let tail = "";
   const child = spawn("sh", ["-c", cmd], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
@@ -224,6 +224,7 @@ export function start(cmd: string, cwd: string, env: Record<string, string | und
     const t = redact(b.toString());
     log.write(t);
     tail = (tail + t).slice(-2000);
+    onOutput?.(t);
   };
   child.stdout!.on("data", out);
   child.stderr!.on("data", out);

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="1" errors="0" time="0.004023125">
+    <testsuite name="math.vitest.test.mjs" timestamp="2026-12-10T07:51:49.877Z" hostname="Mac" tests="3" failures="1" errors="0" skipped="1" time="0.004023125">
+        <testcase classname="math.vitest.test.mjs" name="math &gt; adds" time="0.000752125">
+        </testcase>
+        <testcase classname="math.vitest.test.mjs" name="math &gt; subtracts &amp; &lt;compares&gt;" time="0.002679584">
+            <failure message="expected 4 to be 5 // Object.is equality" type="AssertionError">
+AssertionError: expected 4 to be 5 // Object.is equality
+
+- Expected
++ Received
+
+- 5
++ 4
+
+ ❯ math.vitest.test.mjs:5:60
+            </failure>
+        </testcase>
+        <testcase classname="math.vitest.test.mjs" name="math &gt; divides" time="0">
+            <skipped/>
+        </testcase>
+    </testsuite>
+</testsuites>

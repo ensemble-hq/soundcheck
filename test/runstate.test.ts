@@ -47,8 +47,9 @@ test("events: in order, with heartbeats naming the unit in progress", async () =
   const dir = repo(`    - { id: quick, run: "true" }\n    - { id: slow, run: "sleep 0.4" }\n`);
   const events: RunEvent[] = [];
   const r = await run(loaded(dir), { ...quiet, onEvent: (e) => events.push(e), heartbeatMs: 50 });
-  const kinds = events.filter((e) => e.type !== "heartbeat").map((e) => (e.type === "step" ? `step:${e.record.journey}` : e.type === "unit-started" ? `unit:${e.unit}` : e.type));
-  assert.deepEqual(kinds, ["run-started", "phase-started", "unit:automated:quick", "step:quick", "unit:automated:slow", "step:slow", "phase-finished", "run-finished"]);
+  const kinds = events.filter((e) => e.type !== "heartbeat").map((e) => (e.type === "step-finished" ? `step:${e.record.journey}` : e.type === "unit-started" ? `unit:${e.unit}` : e.type));
+  assert.deepEqual(kinds, ["run-started", "phase-started", "unit:automated:quick", "step-started", "step:quick", "unit-finished", "unit:automated:slow", "step-started", "step:slow", "unit-finished", "phase-finished", "run-finished"]);
+  assert.deepEqual(events.map((e) => e.seq), events.map((_, i) => i + 1), "seq counts every line, heartbeats too");
   const beats = events.filter((e): e is Extract<RunEvent, { type: "heartbeat" }> => e.type === "heartbeat");
   assert.ok(beats.length >= 3, `heartbeats: ${beats.length}`);
   assert.ok(beats.some((b) => b.unit === "automated:slow" && b.steps === 1));

@@ -1,0 +1,1460 @@
+{
+  "$id": "https://github.com/ensemble-hq/soundcheck/schema/events.schema.json",
+  "title": "Soundcheck run event (one line of --events)",
+  "description": "One JSON object per line of the file `soundcheck run --events <file>` appends to. See docs/EVENTS.md.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "run-started"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "automated",
+              "e2e",
+              "security"
+            ]
+          }
+        },
+        "outDir": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "changed": {
+          "description": "With --changed: how many files the change touched",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "attempt",
+        "phases",
+        "outDir"
+      ],
+      "additionalProperties": false,
+      "description": "The first line of a run"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "phase-started"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase"
+      ],
+      "additionalProperties": false,
+      "description": "A phase begins"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "preflight"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "renewed",
+                  "warning",
+                  "failed"
+                ]
+              },
+              "summary": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "summary"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "checks",
+        "ms"
+      ],
+      "additionalProperties": false,
+      "description": "What was checked before anything was spent; failed ones block what depends on them"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "area-started"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "area": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "tests",
+            "e2e",
+            "security"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "journeys": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "How many of its journeys this run selected"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "area",
+        "kind",
+        "title",
+        "journeys"
+      ],
+      "additionalProperties": false,
+      "description": "An area begins (only areas with selected journeys)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "unit-started"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "journey": {
+          "type": "string"
+        },
+        "unitKind": {
+          "type": "string",
+          "enum": [
+            "task",
+            "check",
+            "journey"
+          ]
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "How many steps it has"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "unit",
+        "area",
+        "journey",
+        "unitKind",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "description": "A unit (a task, a check, or a journey) begins"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "step-started"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "journey": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The step's index in its journey, from 0 (a task or check is step 0)"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "spec",
+            "explore",
+            "script",
+            "manual",
+            "api",
+            "suite",
+            "task",
+            "check"
+          ],
+          "description": "The step's kind; `task` for an automated task, `check` for a security check"
+        },
+        "id": {
+          "type": "string"
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "blocker",
+            "major",
+            "minor",
+            "note"
+          ]
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "unit",
+        "area",
+        "journey",
+        "step",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "A step begins running (cached, blocked and skipped steps have no step-started)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "progress"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "journey": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The step's index in its journey, from 0 (a task or check is step 0)"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failed": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skipped": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How many tests there are, once the runner has said"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "unit",
+        "area",
+        "journey",
+        "step",
+        "passed",
+        "failed",
+        "skipped",
+        "total"
+      ],
+      "additionalProperties": false,
+      "description": "A running suite's test counts so far; null where its output doesn't say"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "finding"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "journey": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "finding": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "blocker",
+                "major",
+                "minor",
+                "note"
+              ]
+            },
+            "what": {
+              "type": "string"
+            },
+            "fingerprint": {
+              "type": "string",
+              "description": "Names the problem across runs"
+            },
+            "at": {
+              "type": "string"
+            },
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "area": {
+              "type": "string"
+            },
+            "journey": {
+              "type": "string"
+            },
+            "step": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "issue": {
+              "type": "string"
+            },
+            "known": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "title",
+            "severity",
+            "what",
+            "fingerprint",
+            "at"
+          ],
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "finding"
+      ],
+      "additionalProperties": false,
+      "description": "A finding was filed"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "step-finished"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "journey": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The step's index in its journey, from 0 (a task or check is step 0)"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "blocked",
+            "waiting",
+            "skipped",
+            "cached"
+          ],
+          "description": "cached: not run, unchanged since it passed; waiting: for a person; skipped: not run (an earlier step failed, not selected, or nothing to run)"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "record": {
+          "type": "object",
+          "properties": {
+            "phase": {
+              "type": "string",
+              "enum": [
+                "automated",
+                "e2e",
+                "security"
+              ]
+            },
+            "unit": {
+              "type": "string"
+            },
+            "area": {
+              "type": "string"
+            },
+            "journey": {
+              "type": "string"
+            },
+            "step": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "The step's index in its journey, from 0 (a task or check is step 0)"
+            },
+            "areaKind": {
+              "type": "string",
+              "enum": [
+                "tests",
+                "e2e",
+                "security"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "spec",
+                "explore",
+                "script",
+                "manual",
+                "api",
+                "suite",
+                "task",
+                "check"
+              ],
+              "description": "The step's kind; `task` for an automated task, `check` for a security check"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "passed",
+                "failed",
+                "blocked",
+                "waiting",
+                "skipped",
+                "cached"
+              ],
+              "description": "cached: not run, unchanged since it passed; waiting: for a person; skipped: not run (an earlier step failed, not selected, or nothing to run)"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "recheck": {
+              "type": "string",
+              "description": "The command that runs just this unit again"
+            },
+            "id": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "blocker",
+                "major",
+                "minor",
+                "note"
+              ]
+            },
+            "account": {
+              "type": "string"
+            },
+            "ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "findings": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "evidence": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "cachedFrom": {
+              "type": "string"
+            },
+            "tests": {
+              "description": "A suite step's tests (or an automated task's, from its JUnit report)",
+              "type": "object",
+              "properties": {
+                "total": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "passed": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failed": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "skipped": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failures": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "trace": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "message"
+                    ],
+                    "additionalProperties": {}
+                  }
+                },
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "junit",
+                    "tap",
+                    "jest",
+                    "log",
+                    "exit-code"
+                  ]
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "related",
+                    "patterns"
+                  ]
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "total",
+                "failed",
+                "skipped",
+                "failures"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "phase",
+            "unit",
+            "area",
+            "journey",
+            "step",
+            "areaKind",
+            "kind",
+            "status",
+            "summary",
+            "recheck"
+          ],
+          "additionalProperties": {},
+          "description": "A step's result: results.json's `steps` entry"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "unit",
+        "area",
+        "journey",
+        "step",
+        "status",
+        "summary",
+        "record"
+      ],
+      "additionalProperties": false,
+      "description": "A step's result, as it lands (every step of a selected unit has one, run or not)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "unit-finished"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "journey": {
+          "type": "string"
+        },
+        "unitKind": {
+          "type": "string",
+          "enum": [
+            "task",
+            "check",
+            "journey"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "blocked",
+            "waiting",
+            "skipped",
+            "cached"
+          ],
+          "description": "The worst of its steps' statuses: failed, blocked, waiting; cached or skipped when all its steps were; else passed"
+        },
+        "steps": {
+          "type": "object",
+          "properties": {
+            "passed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "blocked": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "waiting": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "cached": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "passed",
+            "failed",
+            "blocked",
+            "waiting",
+            "skipped",
+            "cached"
+          ],
+          "additionalProperties": false,
+          "description": "How many had each status"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "unit",
+        "area",
+        "journey",
+        "unitKind",
+        "status",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "description": "A unit ends"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "area-finished"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "area": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "tests",
+            "e2e",
+            "security"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "blocked",
+            "waiting",
+            "skipped",
+            "cached"
+          ],
+          "description": "cached: not run, unchanged since it passed; waiting: for a person; skipped: not run (an earlier step failed, not selected, or nothing to run)"
+        },
+        "journeys": {
+          "type": "object",
+          "properties": {
+            "passed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "blocked": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "waiting": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "cached": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "passed",
+            "failed",
+            "blocked",
+            "waiting",
+            "skipped",
+            "cached"
+          ],
+          "additionalProperties": false,
+          "description": "How many had each status"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "area",
+        "kind",
+        "status",
+        "journeys"
+      ],
+      "additionalProperties": false,
+      "description": "An area ends"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "phase-finished"
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "automated",
+            "e2e",
+            "security"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "skipped"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "phase",
+        "status",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "description": "A phase ends; one that didn't run (an earlier phase failed) has phase-finished, skipped, and no phase-started"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "heartbeat"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "How many step results are in so far"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "description": "Still going, every 15 seconds by default"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "The events format's version"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "1 for the first line of a run, then one more for each line: a gap means a line was lost"
+        },
+        "ts": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "description": "When it happened (ISO 8601, UTC)"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run's id (--run, or made up)"
+        },
+        "type": {
+          "type": "string",
+          "const": "run-finished"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "blocked",
+            "paused",
+            "waiting",
+            "error"
+          ]
+        },
+        "exitCode": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "results": {
+          "type": "string",
+          "description": "results.json's path"
+        },
+        "findings": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "outputs": {
+          "description": "Where the run folder was uploaded",
+          "type": "string"
+        },
+        "error": {
+          "description": "For status error: what broke",
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "ts",
+        "run",
+        "type",
+        "status",
+        "exitCode",
+        "results",
+        "findings"
+      ],
+      "additionalProperties": false,
+      "description": "The last line of a run. `error`: the run itself broke (exit code 2)"
+    }
+  ]
+}

@@ -103,6 +103,14 @@ export function filesAt(root: string, commit: string, globs: string[]): Array<[s
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
+/**
+ * A change's files, from a list with one path per line (as `git diff --name-only` prints them):
+ * trimmed, without blank lines or lines starting with #, `./` dropped, each once.
+ */
+export function readChanged(text: string): string[] {
+  return [...new Set(text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => l.replace(/\\/g, "/").replace(/^\.\//, "")))];
+}
+
 export const journeyUnit = (phase: string, area: Area, journey: Journey) => `${phase}:${area.id}/${journey.id}`;
 
 export const coversOf = (area: Area, journey: Journey) => [...(area.covers ?? []), ...(journey.covers ?? [])];

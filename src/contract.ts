@@ -74,6 +74,12 @@ export const Vault = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("env"), prefix: z.string().default("SOUNDCHECK_SECRET") }),
 ]);
 
+/** A reference that must not be a plain value: for secrets that may never be written into the contract. */
+export const SecretRef = z
+  .string()
+  .regex(/^(vault|env|keychain):.+/, "a reference (vault:<item>/<field>, env:<NAME> or keychain:<service>), never the value itself")
+  .describe("vault:<item>/<field>, env:<NAME> or keychain:<service>: never the value itself");
+
 export const Inbox = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("cloudflare-worker").describe("inbox-worker/ in this package, behind a catch-all Email Routing rule"),
@@ -81,6 +87,14 @@ export const Inbox = z.discriminatedUnion("kind", [
     url: Ref,
     token: Ref,
   }),
+  z
+    .object({
+      kind: z.literal("http").describe("Any service that lists the mail sent to an address: GET <url>?to=<address>&since=<epoch ms> with `Authorization: Bearer <token>`, answering { messages: [...] } (docs/HTTP-INBOX.md)"),
+      domain: z.string().describe("The domain the test accounts' addresses are at (<account>@<domain>)"),
+      url: Ref.describe("The URL that lists messages, or a reference to it"),
+      token: SecretRef.describe("The bearer token, by reference (vault:, env:, keychain:); never the value"),
+    })
+    .strict(),
 ]);
 
 export const Account = z.object({
@@ -212,6 +226,13 @@ export const Precondition = z.union([
 ]);
 
 const outputName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "letters, digits and _");
+
+/** How bad a problem is, worst first. Findings carry one; a step can carry one for the problems it finds. */
+export const Severity = z.enum(["blocker", "major", "minor", "note"]);
+export type Severity = z.infer<typeof Severity>;
+
+/** A timeout: seconds, minutes or hours. */
+const Timeout = z.string().regex(/^\d+[smh]$/, "seconds, minutes or hours, like 90s, 10m or 1h");
 /** Keys every step kind takes. */
 const description = z.string().max(300).optional().describe("One or two sentences: what this checks, in the product's words. Shown by `soundcheck list --json`, so a person or an agent can pick what to run for a change");
 
@@ -223,6 +244,13 @@ const common = {
     .optional()
     .describe("Values this step hands to later ones. explore: name → what it is (the agent gives it in finish; `url`, the page's URL at the end, is always there). script and spec: name → what it is (the command writes name=value lines to $SOUNDCHECK_OUTPUTS). api: name → a JSON path in the answer"),
   preconditions: z.array(Precondition).optional().describe("Run before the step, in order, to put things in a known state; one that fails blocks the step"),
+  cases: z
+    .array(z.string().min(1).max(100))
+    .optional()
+    .describe("IDs of the cases in the project's own test plan this step carries, spelled as the plan spells them, like [D-01] or [A-02, A-03]. Shown in results, events and `soundcheck list`; a finding filed for the step starts with them"),
+  severity: Severity.optional().describe(
+    "How bad it is when this step fails: blocker, major, minor or note. A failed step with a severity (or cases) is filed as a finding at it, unless the step filed its own; an explore agent's findings are never lower; a manual 'no' takes it. Default for findings the runner files: major",
+  ),
 };
 
 export const SpecStep = z.object({ spec: z.string(), env: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(), ...common });
@@ -250,7 +278,37 @@ export const ApiStep = z.object({
   api: ApiCall.extend({ within }).describe("An HTTP call the runner makes and checks: for what isn't on a page, like a record another system created"),
   ...common,
 });
-export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep, ApiStep]);
+/** Where a suite reads its results from, when the framework writes a report. */
+const SuiteReport = z
+  .union([
+    z.object({ junit: z.string().describe("A JUnit XML file (vitest, jest-junit, pytest --junitxml, node --test-reporter=junit, go-junit-report)") }).strict(),
+    z.object({ tap: z.string().describe("A TAP file (node --test-reporter=tap, tape, prove)") }).strict(),
+    z.object({ jest: z.string().describe("Jest's JSON report (jest --json --outputFile=…)") }).strict(),
+  ])
+  .describe("A report the command writes, relative to the repository root. Without one (or when it is missing or doesn't read), the log's own summary is read, and failing that, the exit code is the result");
+
+export const SuiteStep = z.object({
+  suite: z
+    .object({
+      run: z.string().min(1).describe("The test command, run with sh in `cwd`. `{files}`, if it has it, is replaced by the test files to run (nothing when the whole suite runs)"),
+      cwd: z.string().optional().describe("The suite's folder, relative to the repository root. Default: the root"),
+      timeout: Timeout.default("15m"),
+      patterns: z
+        .array(z.string())
+        .optional()
+        .describe("Globs (from the repository root; `!` excludes) of this suite's test files. With --changed and no `related`, only the changed files that match them run (given to `run` as {files}, or after it)"),
+      related: z
+        .string()
+        .optional()
+        .describe("With --changed: the command that runs only the tests related to the changed files, with {files} where they go, like `npx vitest related --run --passWithNoTests {files}` or `npx jest --findRelatedTests --passWithNoTests {files}`"),
+      report: SuiteReport.optional(),
+      env: z.record(z.string(), z.string()).optional().describe("Values may be references (vault:, env:, keychain:), resolved when the step runs, and ${step.<id>.<name>}"),
+    })
+    .strict()
+    .describe("A test suite: the project's own test command, its passed, failed and skipped counts, and each failure's message and trace"),
+  ...common,
+});
+export const Step = z.union([SpecStep, ExploreStep, ScriptStep, ManualStep, ApiStep, SuiteStep]);
 
 export const Journey = z.object({
   id,
@@ -263,14 +321,28 @@ export const Journey = z.object({
   steps: z.array(Step).min(1),
 });
 
-export const Area = z.object({
-  id,
-  title: z.string(),
-  description: z.string().optional(),
-  covers: z.array(z.string()).optional().describe("Globs (from the repository root) of the source files every journey in this area exercises"),
-  phase: z.enum(["e2e", "security"]).default("e2e").describe("The phase this area runs in: security for isolation and access checks on the live target"),
-  journeys: z.array(Journey).min(1),
-});
+/** What an area holds, for grouping in results and events: the project's tests, end-to-end journeys, or security probes. */
+export const AreaKind = z.enum(["tests", "e2e", "security"]);
+export type AreaKind = z.infer<typeof AreaKind>;
+
+export const Area = z
+  .object({
+    id,
+    title: z.string(),
+    description: z.string().optional(),
+    kind: AreaKind.optional().describe("What the area holds: tests (the project's own test suites), e2e (journeys through the app) or security (isolation and access probes). Shown in results and events, for grouping. Default: from `phase` (automated → tests, security → security, e2e → e2e)"),
+    covers: z.array(z.string()).optional().describe("Globs (from the repository root) of the source files every journey in this area exercises"),
+    phase: z
+      .enum(["automated", "e2e", "security"])
+      .optional()
+      .describe("The phase this area runs in: automated on the checkout (after the automated tasks), e2e on the target, security for isolation and access checks on the live target. Default: from `kind` (tests → automated, security → security), else e2e"),
+    journeys: z.array(Journey).min(1),
+  })
+  .transform((a) => {
+    const phase = a.phase ?? (a.kind === "tests" ? "automated" : a.kind === "security" ? "security" : "e2e");
+    const kind: AreaKind = a.kind ?? (phase === "automated" ? "tests" : phase);
+    return { ...a, phase, kind };
+  });
 
 /**
  * Phases: what a run does, in order. `automated` runs the project's own test commands on the
@@ -280,9 +352,6 @@ export const Area = z.object({
 export const PhaseId = z.enum(["automated", "e2e", "security"]);
 export type PhaseId = z.infer<typeof PhaseId>;
 export const PHASE_ORDER: PhaseId[] = ["automated", "e2e", "security"];
-
-/** A timeout: seconds, minutes or hours. */
-const Timeout = z.string().regex(/^\d+[smh]$/, "seconds, minutes or hours, like 90s, 10m or 1h");
 
 export const AutomatedTask = z
   .object({
@@ -522,4 +591,4 @@ export type Model = z.infer<typeof Model>;
 export type Integration = z.infer<typeof Integration>;
 export type SignIn = z.infer<typeof SignIn>;
 export type Precondition = z.infer<typeof Precondition>;
-export type StepKind = "spec" | "explore" | "script" | "manual" | "api";
+export type StepKind = "spec" | "explore" | "script" | "manual" | "api" | "suite";
